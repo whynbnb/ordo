@@ -5,6 +5,7 @@ import android.app.KeyguardManager
 import android.app.WallpaperManager
 import android.content.ActivityNotFoundException
 import android.content.BroadcastReceiver
+import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
@@ -660,11 +661,16 @@ class MainActivity : FlutterActivity() {
     ): Boolean {
         val file = path?.let { File(it) } ?: return false
         if (!file.exists()) return false
+        val resolvedMime =
+            mime?.takeIf { it.isNotBlank() && it != "*/*" } ?: guessMime(path)
         return try {
             val uri = FileProvider.getUriForFile(this, "$packageName.fileprovider", file)
             val intent = Intent(Intent.ACTION_VIEW).apply {
-                setDataAndType(uri, mime ?: guessMime(path))
+                setDataAndType(uri, resolvedMime)
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                // 选择器 / 某些 ROM 的安装器只认 ClipData 里的 URI 授权；
+                // 缺少它时会表现为「选中安装器后没有反应 / 被阻塞」。
+                clipData = ClipData.newRawUri("", uri)
             }
             if (!pkg.isNullOrEmpty()) {
                 // 用户指定的默认应用：直接跳到它；否则弹出选择器。
@@ -675,7 +681,9 @@ class MainActivity : FlutterActivity() {
                 }
                 startActivity(intent)
             } else {
-                startActivity(Intent.createChooser(intent, "打开方式"))
+                val chooser = Intent.createChooser(intent, "打开方式")
+                chooser.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                startActivity(chooser)
             }
             true
         } catch (_: ActivityNotFoundException) {

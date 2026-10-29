@@ -19,6 +19,10 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!-- 安装 APK：Android 8+ 必须声明该权限，否则系统安装器会被「安装未知应用」
+         策略拦截且无法在设置中授权。 -->
+    <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
+
     <!-- 将图片设为壁纸。 -->
     <uses-permission android:name="android.permission.SET_WALLPAPER" />
 
@@ -135,6 +139,11 @@
         <intent>
             <action android:name="android.intent.action.VIEW"/>
             <data android:mimeType="*/*"/>
+        </intent>
+        <!-- 让「默认打开方式」能查询到系统安装器（APK）。 -->
+        <intent>
+            <action android:name="android.intent.action.VIEW"/>
+            <data android:mimeType="application/vnd.android.package-archive"/>
         </intent>
         <intent>
             <action android:name="android.intent.action.VIEW"/>
