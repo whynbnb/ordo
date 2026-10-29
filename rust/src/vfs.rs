@@ -98,6 +98,20 @@ pub fn read(path: &str) -> Result<Vec<u8>, String> {
     }
 }
 
+/// 读取文件，并把进度写入 `job_id` 对应的任务（0 表示不跟踪）。
+pub fn read_job(path: &str, job_id: u64) -> Result<Vec<u8>, String> {
+    match remote::parse(path) {
+        Some((_, id, inner)) => remote::read_job(&id, &inner, job_id),
+        None => {
+            let data = read(path)?;
+            if let Some(job) = crate::jobs::get(job_id) {
+                job.add(data.len() as u64);
+            }
+            Ok(data)
+        }
+    }
+}
+
 pub fn write(path: &str, data: &[u8]) -> Result<FileEntry, String> {
     match remote::parse(path) {
         Some((_, id, inner)) => {
@@ -280,10 +294,10 @@ fn copy_entry(source: &str, dest: &str, job: Option<&Job>) -> Result<(), String>
                 job.add(size);
             }
         } else {
-            let data = read(source)?;
-            if let Some(job) = job {
-                job.add(data.len() as u64);
-            }
+            let data = match job {
+                Some(job) => read_job(source, job.id())?,
+                None => read(source)?,
+            };
             write(dest, &data)?;
         }
     }
@@ -674,9 +688,11 @@ pub fn symlink(target: &str, link: &str) -> Result<FileEntry, String> {
 }
 
 /// 复制单个文件到指定路径（本地流式，跨远程走读写）。
-pub fn copy_file(source: &str, dest: &str) -> Result<FileEntry, String> {
+///
+/// `job_id` 非 0 时，远程下载会实时汇报进度。
+pub fn copy_file(source: &str, dest: &str, job_id: u64) -> Result<FileEntry, String> {
     if is_remote(source) || is_remote(dest) {
-        let data = read(source)?;
+        let data = read_job(source, job_id)?;
         return write(dest, &data);
     }
     if privileged::should_route(source) || privileged::should_route(dest) {

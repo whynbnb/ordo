@@ -11,19 +11,39 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 #[derive(Default)]
 pub struct Job {
+    id: u64,
     progress: AtomicU64,
     total: AtomicU64,
+    total_known: AtomicBool,
     cancel: AtomicBool,
     done: AtomicBool,
 }
 
 impl Job {
+    pub fn id(&self) -> u64 {
+        self.id
+    }
+
     pub fn add(&self, units: u64) {
         self.progress.fetch_add(units, Ordering::Relaxed);
     }
 
+    /// 直接设置已完成的进度（用于分块传输的累计字节数）。
+    pub fn set_progress(&self, value: u64) {
+        self.progress.store(value, Ordering::Relaxed);
+    }
+
     pub fn set_total(&self, total: u64) {
         self.total.store(total, Ordering::Relaxed);
+        self.total_known.store(true, Ordering::Relaxed);
+    }
+
+    /// 仅在总量尚未确定时设置（避免覆盖上层按目录统计的总量）。
+    pub fn set_total_if_unknown(&self, total: u64) {
+        if total > 0 && !self.total_known.load(Ordering::Relaxed) {
+            self.total.store(total, Ordering::Relaxed);
+            self.total_known.store(true, Ordering::Relaxed);
+        }
     }
 
     pub fn is_cancelled(&self) -> bool {
@@ -48,7 +68,10 @@ fn jobs() -> &'static Mutex<HashMap<u64, Arc<Job>>> {
 
 pub fn create() -> (u64, Arc<Job>) {
     let id = NEXT.fetch_add(1, Ordering::Relaxed);
-    let job = Arc::new(Job::default());
+    let job = Arc::new(Job {
+        id,
+        ..Default::default()
+    });
     if let Ok(mut guard) = jobs().lock() {
         guard.insert(id, job.clone());
     }
@@ -91,6 +114,25 @@ pub fn cleanup(id: u64) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn total_if_unknown_and_set_progress() {
+        let (id, job) = create();
+        assert_eq!(job.id(), id);
+
+        job.set_total_if_unknown(100);
+        // 已知总量后不再被覆盖（避免目录传输时被单个文件大小改写）。
+        job.set_total_if_unknown(200);
+        assert_eq!(snapshot(id)["total"], 100);
+
+        job.set_progress(42);
+        assert_eq!(snapshot(id)["progress"], 42);
+
+        // 显式设置总量始终生效。
+        job.set_total(300);
+        assert_eq!(snapshot(id)["total"], 300);
+        cleanup(id);
+    }
 
     #[test]
     fn progress_cancel_and_cleanup() {

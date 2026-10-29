@@ -1,7 +1,9 @@
 use super::{normalize_base, ProfileSpec, RemoteEntry, RemoteFs};
+use crate::jobs::Job;
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use quick_xml::events::Event;
 use quick_xml::Reader;
+use std::io::Read;
 use std::time::Duration;
 
 const PATH_SET: &AsciiSet = &NON_ALPHANUMERIC
@@ -159,6 +161,41 @@ impl RemoteFs for WebdavRemote {
         }
         let bytes = response.bytes().map_err(|e| format!("读取失败：{e}"))?;
         Ok(bytes.to_vec())
+    }
+
+    fn read_job(&mut self, inner: &str, job: Option<&Job>) -> Result<Vec<u8>, String> {
+        let Some(job) = job else {
+            return self.read(inner);
+        };
+        if job.is_cancelled() {
+            return Err("已取消".into());
+        }
+        let url = self.url(inner);
+        let mut response = self
+            .request("GET", &url)
+            .send()
+            .map_err(|e| format!("下载失败：{e}"))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!("下载失败：{status}"));
+        }
+        job.set_total_if_unknown(response.content_length().unwrap_or(0));
+        let mut data = Vec::new();
+        let mut buffer = [0u8; 64 * 1024];
+        loop {
+            let read = response
+                .read(&mut buffer)
+                .map_err(|e| format!("读取失败：{e}"))?;
+            if read == 0 {
+                break;
+            }
+            data.extend_from_slice(&buffer[..read]);
+            job.add(read as u64);
+            if job.is_cancelled() {
+                return Err("已取消".into());
+            }
+        }
+        Ok(data)
     }
 
     fn write(&mut self, inner: &str, data: &[u8]) -> Result<(), String> {

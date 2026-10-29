@@ -1,6 +1,8 @@
 use super::{normalize_base, ProfileSpec, RemoteEntry, RemoteFs};
+use crate::jobs::Job;
 use smb2::{ClientConfig, SmbClient, Tree};
 use std::collections::HashMap;
+use std::ops::ControlFlow;
 use std::sync::OnceLock;
 use std::time::Duration;
 
@@ -226,19 +228,42 @@ impl RemoteFs for SmbRemote {
     }
 
     fn read(&mut self, inner: &str) -> Result<Vec<u8>, String> {
+        self.read_job(inner, None)
+    }
+
+    fn read_job(&mut self, inner: &str, job: Option<&Job>) -> Result<Vec<u8>, String> {
         let (share, rel) = self.resolve(inner);
         let share = share.ok_or_else(|| "请先进入一个共享".to_string())?;
         self.ensure_tree(&share)?;
         let handle = self.handle.clone();
         let SmbRemote { client, trees, .. } = self;
         let tree = trees.get_mut(&share).expect("tree exists");
-        // 不能使用 `read_file`：它走「CREATE+READ+CLOSE」复合请求，单个 READ 受
-        // 服务器 MaxReadSize（通常 8MB）限制，超过即报 FileTooLargeForSingleRead，
-        // 也就是「较大的文件下载失败」。`read_file_pipelined` 会分块并发读取任意
-        // 大小（小文件仍是单次读取），因此这里统一使用它。
-        handle
-            .block_on(client.read_file_pipelined(tree, &rel))
-            .map_err(|e| format!("下载失败：{e}"))
+        let Some(job) = job else {
+            return handle
+                .block_on(client.read_file_pipelined(tree, &rel))
+                .map_err(|e| format!("下载失败：{e}"));
+        };
+        if job.is_cancelled() {
+            return Err("已取消".into());
+        }
+        // 分块读取并实时汇报累计进度；取消时在回调里中断。
+        let mut last = 0u64;
+        let result = handle.block_on(client.read_file_with_progress(tree, &rel, |progress| {
+            job.set_total_if_unknown(progress.total_bytes.unwrap_or(0));
+            let delta = progress.bytes_transferred.saturating_sub(last);
+            last = progress.bytes_transferred;
+            job.add(delta);
+            if job.is_cancelled() {
+                ControlFlow::Break(())
+            } else {
+                ControlFlow::Continue(())
+            }
+        }));
+        match result {
+            Ok(data) => Ok(data),
+            Err(smb2::Error::Cancelled) => Err("已取消".into()),
+            Err(e) => Err(format!("下载失败：{e}")),
+        }
     }
 
     fn write(&mut self, inner: &str, data: &[u8]) -> Result<(), String> {

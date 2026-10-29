@@ -8,6 +8,7 @@ import '../services/platform_service.dart';
 import '../state/prefs_store.dart';
 import '../state/recent_store.dart';
 import 'browser_screen.dart';
+import 'job_progress.dart';
 import 'viewer_screen.dart';
 import '../i18n/i18n.dart';
 import 'snack.dart';
@@ -48,10 +49,16 @@ Future<void> openWithDefault(BuildContext context, FileEntry entry) async {
   var path = entry.path;
   if (isRemotePath(path)) {
     try {
-      final cached = await OrdoService.instance.downloadToCache(path);
+      final cached = await runWithJobProgress(
+        context,
+        tr('正在下载「{name}」', {'name': entry.name}),
+        (jobId) => OrdoService.instance.downloadToCache(path, jobId: jobId),
+      );
       path = cached.path;
     } catch (error) {
-      if (context.mounted) _snack(context, tr('打开失败：{error}', {'error': error}));
+      if (!_isCancelled(error) && context.mounted) {
+        _snack(context, tr('打开失败：{error}', {'error': error}));
+      }
       return;
     }
   }
@@ -72,3 +79,6 @@ Future<void> openWithDefault(BuildContext context, FileEntry entry) async {
 void _snack(BuildContext context, String message) {
   showOrdoSnack(context, message);
 }
+
+/// 用户主动取消下载时不再提示「打开失败」。
+bool _isCancelled(Object error) => '$error'.contains(tr('已取消'));

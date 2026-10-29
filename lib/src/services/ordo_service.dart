@@ -92,8 +92,12 @@ class OrdoService {
   }
 
   /// 复制单个文件到指定路径。
-  Future<FileEntry> copyFile(String source, String dest) async {
-    final data = await _background('copyFile', [source, dest]);
+  Future<FileEntry> copyFile(
+    String source,
+    String dest, {
+    int jobId = 0,
+  }) async {
+    final data = await _background('copyFile', [source, dest, jobId]);
     return FileEntry.fromJson((data as Map).cast<String, dynamic>());
   }
 
@@ -417,8 +421,10 @@ class OrdoService {
   }
 
   /// 把远程文件下载到本地缓存，返回本地路径。
-  Future<CacheFile> downloadToCache(String uri) async {
-    final data = await _background('netDownload', [uri]);
+  ///
+  /// `jobId` 非 0 时会通过任务进度汇报下载状态（供进度对话框轮询）。
+  Future<CacheFile> downloadToCache(String uri, {int jobId = 0}) async {
+    final data = await _background('netDownload', [uri, jobId]);
     return CacheFile.fromJson((data as Map).cast<String, dynamic>());
   }
 

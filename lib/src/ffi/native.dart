@@ -45,6 +45,8 @@ typedef _NativeThumbnail = Pointer<Uint8> Function(
 typedef _DartThumbnail = Pointer<Uint8> Function(_CStr, int, Pointer<UintPtr>);
 typedef _NativeAnalyze = _CStr Function(_CStr, Uint64);
 typedef _DartAnalyze = _CStr Function(_CStr, int);
+typedef _NativeStrJob = _CStr Function(_CStr, Uint64);
+typedef _DartStrJob = _CStr Function(_CStr, int);
 typedef _NativeStrU32 = _CStr Function(_CStr, Uint32);
 typedef _DartStrU32 = _CStr Function(_CStr, int);
 typedef _NativeU32Str2 = _CStr Function(Uint32, _CStr, _CStr);
@@ -195,9 +197,8 @@ class _OrdoBindings {
   late final _Dart1 netDisconnect = _lib.lookupFunction<_Native1, _Dart1>(
     'ordo_net_disconnect',
   );
-  late final _Dart1 netDownload = _lib.lookupFunction<_Native1, _Dart1>(
-    'ordo_net_download',
-  );
+  late final _DartStrJob netDownload = _lib
+      .lookupFunction<_NativeStrJob, _DartStrJob>('ordo_net_download');
   late final _Dart1 storageHints = _lib.lookupFunction<_Native1, _Dart1>(
     'ordo_storage_hints',
   );
@@ -290,9 +291,8 @@ class _OrdoBindings {
   late final _Dart2 imageRotate = _lib.lookupFunction<_Native2, _Dart2>(
     'ordo_image_rotate',
   );
-  late final _Dart2 copyFile = _lib.lookupFunction<_Native2, _Dart2>(
-    'ordo_copy_file',
-  );
+  late final _DartCopyMove copyFile = _lib
+      .lookupFunction<_NativeCopyMove, _DartCopyMove>('ordo_copy_file');
   late final _DartThumbnail qrPng = _lib
       .lookupFunction<_NativeThumbnail, _DartThumbnail>('ordo_qr_png');
 }
@@ -768,7 +768,7 @@ dynamic nativeExecute(String op, List<Object?> args) {
           _withCString(args[0] as String, (source) {
             return _withCString(
               args[1] as String,
-              (dest) => bindings.copyFile(source, dest),
+              (dest) => bindings.copyFile(source, dest, args[2] as int),
             );
           }),
         ),
@@ -827,7 +827,10 @@ dynamic nativeExecute(String op, List<Object?> args) {
       return _decode(
         _take(
           bindings,
-          _withCString(args[0] as String, (uri) => bindings.netDownload(uri)),
+          _withCString(
+            args[0] as String,
+            (uri) => bindings.netDownload(uri, args[1] as int),
+          ),
         ),
       );
     default:

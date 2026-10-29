@@ -9,6 +9,7 @@ import '../core/models.dart';
 import '../services/ordo_service.dart';
 import '../services/platform_service.dart';
 import 'dialogs.dart';
+import 'job_progress.dart';
 import 'open_entry.dart';
 import '../i18n/i18n.dart';
 import 'snack.dart';
@@ -73,7 +74,11 @@ class _ViewerScreenState extends State<ViewerScreen> {
   @override
   void initState() {
     super.initState();
-    _load();
+    // 延迟到首帧之后再开始加载：远程文件会先弹出下载进度对话框，
+    // 需要 Navigator / Overlay 已经就绪。
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _load();
+    });
   }
 
   @override
@@ -100,14 +105,32 @@ class _ViewerScreenState extends State<ViewerScreen> {
             });
             return;
           }
-          final bytes = await _service.readBytes(widget.entry.path);
+          var imagePath = widget.entry.path;
+          if (isRemotePath(imagePath)) {
+            final cached = await runWithJobProgress(
+              context,
+              tr('正在下载「{name}」', {'name': widget.entry.name}),
+              (jobId) => _service.downloadToCache(imagePath, jobId: jobId),
+            );
+            imagePath = cached.path;
+          }
+          final bytes = await _service.readBytes(imagePath);
           if (!mounted) return;
           setState(() {
             _imageBytes = bytes;
             _loading = false;
           });
         case _PreviewKind.text:
-          final text = await _service.readText(widget.entry.path);
+          var textPath = widget.entry.path;
+          if (isRemotePath(textPath)) {
+            final cached = await runWithJobProgress(
+              context,
+              tr('正在下载「{name}」', {'name': widget.entry.name}),
+              (jobId) => _service.downloadToCache(textPath, jobId: jobId),
+            );
+            textPath = cached.path;
+          }
+          final text = await _service.readText(textPath);
           if (!mounted) return;
           setState(() {
             _text = text;
@@ -131,7 +154,11 @@ class _ViewerScreenState extends State<ViewerScreen> {
   Future<void> _loadPdf() async {
     var path = widget.entry.path;
     if (isRemotePath(path)) {
-      final cached = await _service.downloadToCache(path);
+      final cached = await runWithJobProgress(
+        context,
+        tr('正在下载「{name}」', {'name': widget.entry.name}),
+        (jobId) => _service.downloadToCache(path, jobId: jobId),
+      );
       path = cached.path;
     }
     final count = await PlatformService.pdfPageCount(path);
@@ -160,7 +187,11 @@ class _ViewerScreenState extends State<ViewerScreen> {
   Future<void> _loadAudio() async {
     var path = widget.entry.path;
     if (isRemotePath(path)) {
-      final cached = await _service.downloadToCache(path);
+      final cached = await runWithJobProgress(
+        context,
+        tr('正在下载「{name}」', {'name': widget.entry.name}),
+        (jobId) => _service.downloadToCache(path, jobId: jobId),
+      );
       path = cached.path;
     }
     final duration = await PlatformService.audioLoad(path);
@@ -242,6 +273,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
     if (!mounted) return;
     showOrdoSnack(context, message);
   }
+
+  /// 用户主动取消下载时不再提示失败。
+  bool _isCancelled(Object error) => '$error'.contains(tr('已取消'));
 
   @override
   Widget build(BuildContext context) {
@@ -427,10 +461,21 @@ class _ViewerScreenState extends State<ViewerScreen> {
     if (name == null || name.isEmpty || !mounted) return;
     final dest = joinPath(parentOf(widget.entry.path), name);
     try {
-      await _service.copyFile(widget.entry.path, dest);
+      if (isRemotePath(widget.entry.path)) {
+        await runWithJobProgress(
+          context,
+          tr('正在下载「{name}」', {'name': widget.entry.name}),
+          (jobId) =>
+              _service.copyFile(widget.entry.path, dest, jobId: jobId),
+        );
+      } else {
+        await _service.copyFile(widget.entry.path, dest);
+      }
       _snack(tr('已保存为「{name}」', {'name': name}));
     } catch (error) {
-      _snack(tr('保存失败：{error}', {'error': error}));
+      if (!_isCancelled(error)) {
+        _snack(tr('保存失败：{error}', {'error': error}));
+      }
     }
   }
 
@@ -438,13 +483,19 @@ class _ViewerScreenState extends State<ViewerScreen> {
     try {
       var path = widget.entry.path;
       if (isRemotePath(path)) {
-        final cached = await _service.downloadToCache(path);
+        final cached = await runWithJobProgress(
+          context,
+          tr('正在下载「{name}」', {'name': widget.entry.name}),
+          (jobId) => _service.downloadToCache(path, jobId: jobId),
+        );
         path = cached.path;
       }
       final ok = await PlatformService.setWallpaper(path);
       _snack(ok ? tr('已设为壁纸') : tr('设置壁纸失败'));
     } catch (error) {
-      _snack(tr('设置壁纸失败：{error}', {'error': error}));
+      if (!_isCancelled(error)) {
+        _snack(tr('设置壁纸失败：{error}', {'error': error}));
+      }
     }
   }
 

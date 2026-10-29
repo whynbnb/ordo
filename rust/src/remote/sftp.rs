@@ -1,9 +1,11 @@
 use super::{normalize_base, ProfileSpec, RemoteEntry, RemoteFs};
+use crate::jobs::Job;
 use async_trait::async_trait;
 use russh::client::{self, Handler};
 use russh_sftp::client::SftpSession;
 use std::sync::{Arc, OnceLock};
 use std::time::UNIX_EPOCH;
+use tokio::io::AsyncReadExt;
 
 fn runtime() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
@@ -154,6 +156,43 @@ impl RemoteFs for SftpRemote {
         self.handle
             .block_on(self.session.read(path))
             .map_err(|e| format!("下载失败：{e}"))
+    }
+
+    fn read_job(&mut self, inner: &str, job: Option<&Job>) -> Result<Vec<u8>, String> {
+        let Some(job) = job else {
+            return self.read(inner);
+        };
+        if job.is_cancelled() {
+            return Err("已取消".into());
+        }
+        let path = self.full(inner);
+        let size = self
+            .handle
+            .block_on(self.session.metadata(path.clone()))
+            .map(|meta| meta.len())
+            .unwrap_or(0);
+        job.set_total_if_unknown(size);
+        let mut file = self
+            .handle
+            .block_on(self.session.open(path))
+            .map_err(|e| format!("下载失败：{e}"))?;
+        let mut data = Vec::with_capacity(size as usize);
+        let mut buffer = vec![0u8; 64 * 1024];
+        loop {
+            let read = self
+                .handle
+                .block_on(file.read(&mut buffer))
+                .map_err(|e| format!("读取失败：{e}"))?;
+            if read == 0 {
+                break;
+            }
+            data.extend_from_slice(&buffer[..read]);
+            job.add(read as u64);
+            if job.is_cancelled() {
+                return Err("已取消".into());
+            }
+        }
+        Ok(data)
     }
 
     fn write(&mut self, inner: &str, data: &[u8]) -> Result<(), String> {

@@ -15,6 +15,8 @@ use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
 
+use crate::jobs::Job;
+
 /// 一条连接配置。
 #[derive(Debug, Clone, Serialize, Deserialize, Default)]
 pub struct ProfileSpec {
@@ -66,6 +68,22 @@ pub trait RemoteFs {
     fn list(&mut self, inner: &str) -> Result<Vec<RemoteEntry>, String>;
     fn stat(&mut self, inner: &str) -> Result<RemoteEntry, String>;
     fn read(&mut self, inner: &str) -> Result<Vec<u8>, String>;
+
+    /// 读取整个文件，并向 [Job] 报告进度（若任务支持）。
+    ///
+    /// 默认实现一次性读完、结束后再累加进度；支持分块读取的协议应覆盖此方法，
+    /// 以便传输界面实时显示百分比并响应取消。
+    fn read_job(&mut self, inner: &str, job: Option<&Job>) -> Result<Vec<u8>, String> {
+        if job.map(|job| job.is_cancelled()).unwrap_or(false) {
+            return Err("已取消".into());
+        }
+        let data = self.read(inner)?;
+        if let Some(job) = job {
+            job.add(data.len() as u64);
+        }
+        Ok(data)
+    }
+
     fn write(&mut self, inner: &str, data: &[u8]) -> Result<(), String>;
     fn mkdir(&mut self, inner: &str) -> Result<(), String>;
     fn remove(&mut self, inner: &str, is_dir: bool) -> Result<(), String>;
@@ -90,6 +108,7 @@ enum Op {
     Read {
         id: String,
         inner: String,
+        job_id: u64,
         reply: Sender<Result<Vec<u8>, String>>,
     },
     Write {
@@ -319,10 +338,20 @@ pub fn stat(id: &str, inner: &str) -> Result<RemoteEntry, String> {
 }
 
 pub fn read(id: &str, inner: &str) -> Result<Vec<u8>, String> {
+    read_impl(id, inner, 0)
+}
+
+/// 读取远程文件，并把进度写入 `job_id` 对应的任务（0 表示不跟踪）。
+pub fn read_job(id: &str, inner: &str, job_id: u64) -> Result<Vec<u8>, String> {
+    read_impl(id, inner, job_id)
+}
+
+fn read_impl(id: &str, inner: &str, job_id: u64) -> Result<Vec<u8>, String> {
     let (tx, rx) = mpsc::channel();
     send_cmd(Cmd::Run(Op::Read {
         id: id.into(),
         inner: inner.into(),
+        job_id,
         reply: tx,
     }));
     recv(rx)
@@ -428,8 +457,14 @@ impl WorkerState {
                 let r = self.with_session(&id, |c| c.stat(&inner));
                 let _ = reply.send(r);
             }
-            Op::Read { id, inner, reply } => {
-                let r = self.with_session(&id, |c| c.read(&inner));
+            Op::Read {
+                id,
+                inner,
+                job_id,
+                reply,
+            } => {
+                let job = crate::jobs::get(job_id);
+                let r = self.with_session(&id, |c| c.read_job(&inner, job.as_deref()));
                 let _ = reply.send(r);
             }
             Op::Write {

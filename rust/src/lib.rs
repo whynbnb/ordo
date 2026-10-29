@@ -502,14 +502,18 @@ pub unsafe extern "C" fn ordo_image_rotate(
     })
 }
 
-/// 复制单个文件到指定路径。
+/// 复制单个文件到指定路径。`job_id` 非 0 时会跟踪远程下载进度。
 ///
 /// # Safety
 /// FFI 边界：两个指针均为合法 C 字符串。
 #[no_mangle]
-pub unsafe extern "C" fn ordo_copy_file(source: *const c_char, dest: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn ordo_copy_file(
+    source: *const c_char,
+    dest: *const c_char,
+    job_id: u64,
+) -> *mut c_char {
     guard(|| match (read_str(source), read_str(dest)) {
-        (Ok(s), Ok(d)) => result(vfs::copy_file(&s, &d)),
+        (Ok(s), Ok(d)) => result(vfs::copy_file(&s, &d, job_id)),
         (Err(e), _) | (_, Err(e)) => err(e),
     })
 }
@@ -793,17 +797,20 @@ pub unsafe extern "C" fn ordo_net_disconnect(id: *const c_char) -> *mut c_char {
 /// # Safety
 /// FFI 边界：指针为合法的 C 字符串。
 #[no_mangle]
-pub unsafe extern "C" fn ordo_net_download(uri: *const c_char) -> *mut c_char {
+pub unsafe extern "C" fn ordo_net_download(
+    uri: *const c_char,
+    job_id: u64,
+) -> *mut c_char {
     guard(|| match read_str(uri) {
-        Ok(uri) => result(download_to_cache(&uri)),
+        Ok(uri) => result(download_to_cache(&uri, job_id)),
         Err(e) => err(e),
     })
 }
 
-fn download_to_cache(uri: &str) -> Result<serde_json::Value, String> {
+fn download_to_cache(uri: &str, job_id: u64) -> Result<serde_json::Value, String> {
     let cache = remote::cache_dir().ok_or_else(|| "缓存目录不可用".to_string())?;
     std::fs::create_dir_all(&cache).map_err(|e| format!("创建缓存目录失败：{e}"))?;
-    let data = vfs::read(uri)?;
+    let data = vfs::read_job(uri, job_id)?;
     let name = uri
         .trim_end_matches('/')
         .rsplit('/')

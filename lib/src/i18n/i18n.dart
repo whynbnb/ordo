@@ -572,6 +572,7 @@ const Map<String, String> enTranslations = {
       'Keep tabs and locations after fully closing',
   'MIME 类型': 'MIME type',
   '正在计算大小…': 'Calculating size…',
+  '正在下载「{name}」': 'Downloading "{name}"',
   '以文本方式打开': 'Open as text',
   '新建…': 'New…',
   '包含': 'Contains',
