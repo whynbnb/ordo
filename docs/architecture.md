@@ -1,4 +1,5 @@
-**English** | [中文](architecture.zh-CN.md) · [Back to README](../README.md)
+<a id="english"></a>
+**English** | [中文](#zh) · [Back to README](../README.md)
 
 # Architecture
 
@@ -60,3 +61,72 @@ Every native function returns either `{"ok":true,"data":...}` or
 ## Version
 
 The app version is sourced from a single file, `VERSION` at the repository root, currently **1.0** (two-part `major.minor`). The Rust core reads it with `include_str!` and returns it via `ping`; Android's `versionName` is read from the same file by Gradle. `pubspec.yaml` keeps `1.0.0+build` because Dart requires three parts — it is only used by the Flutter toolchain.
+
+---
+
+<a id="zh"></a>
+[English](#english) | **中文** · [返回 README](../README.zh-CN.md)
+
+# 架构
+
+本项目**不使用** Flutter 自带的文件读写 API，也**不引入任何文件相关的第三方包**。Dart 侧只负责界面与 FFI 调用，实际的读 / 写 / 复制 / 移动 / 删除 / 搜索 / 压缩 / 分析全部由 Rust 实现。
+
+## 项目结构
+
+```
+lib/                      Flutter 界面与 FFI 绑定
+  src/ffi/native.dart     dart:ffi 绑定 + 后台 isolate 调度
+  src/services/           文件系统门面 / 平台通道
+  src/state/              浏览状态、排序偏好、剪贴板、连接配置、拖放
+  src/i18n/               轻量中英文本地化
+  src/ui/                 各页面与组件
+rust/                     Rust 核心（cdylib）
+  src/lib.rs              C ABI 导出与 panic 防护
+  src/api.rs              本地文件系统实现
+  src/vfs.rs              统一门面：本地路径与远程 URI 走同一接口
+  src/storage.rs          存储卷发现（内部 / 存储卡 / USB）
+  src/importer.rs         跨应用拖放文件的导入（fd → 本地 / 远程）
+  src/favorites.rs        收藏夹持久化
+  src/prefs.rs            界面偏好持久化（默认打开方式等）
+  src/trash.rs            回收站（移入 / 恢复 / 清空）
+  src/jobs.rs             长任务进度与取消
+  src/archive.rs          归档 ZIP / TAR / TAR.GZ（含 AES 加密）
+  src/thumbnail.rs        图片缩略图解码与缓存
+  src/analyze.rs          存储分析（分类 / 大文件 / 重复）
+  src/cleanup.rs          智能清理扫描（空文件 / 空目录 / 临时文件）
+  src/trend.rs            存储用量快照与历史
+  src/media.rs            EXIF / 媒体信息
+  src/image_ops.rs        图片旋转
+  src/secure.rs           安全删除（覆盖写后删除）
+  src/vault.rs            隐私空间（移入应用私有目录）
+  src/qr.rs               二维码 PNG 生成
+  src/crash.rs            崩溃 / 错误日志持久化
+  src/privileged.rs       高权限后端客户端（Root / Shizuku / ADB）
+  src/bin/ordo_privd.rs   高权限辅助进程（同一核心，以 shell / root 身份运行）
+  src/remote/             WebDAV / FTP / SFTP / SMB 客户端与连接会话
+  src/server/             HTTP/WebDAV 与 FTP 服务端
+  src/model.rs            元数据模型
+android/                  Android 工程
+  app/.../MainActivity.kt 存储权限、文件打开 / 分享、跨应用拖放接收、USB 插拔、应用锁
+  app/.../AudioPlayback.kt 音频前台服务 + 媒体会话
+  app/.../TransferService.kt 传输进度前台服务
+  app/.../PrivilegeManager.kt 以 root / Shizuku / ADB 部署并启动辅助进程
+  app/.../AdbManager.kt   直接连接本机 ADB（无线调试）与配对
+  app/build.gradle.kts    调用 cargo-ndk 编译 Rust 放入 jniLibs（辅助进程放入 assets）
+scripts/                  手动构建脚本
+```
+
+## 远程 URI 与 FFI
+
+远程位置以 URI 形式表示：`<scheme>://<连接ID>/路径`，例如
+`smb://ab12cd/文档/report.pdf`。Dart 侧只传字符串，协议实现与连接复用都在 Rust 中完成。
+
+所有原生函数的返回值都是 `{"ok":true,"data":...}` 或
+`{"ok":false,"error":"..."}`，字符串内存由 Rust 分配、Dart 释放。
+
+## 版本号
+
+应用版本号以仓库根目录的 `VERSION` 文件为唯一来源，当前为 **1.0**（两段式
+`主版本.次版本`）。Rust 核心通过 `include_str!` 读取该文件并随 `ping` 返回，
+Android 的 `versionName` 由 Gradle 读取同一文件；`pubspec.yaml` 因 Dart 要求
+三段式而保留 `1.0.0+build`，仅用于 Flutter 工具链。

@@ -1,4 +1,5 @@
-**English** | [中文](features.zh-CN.md) · [Back to README](../README.md)
+<a id="english"></a>
+**English** | [中文](#zh) · [Back to README](../README.md)
 
 # Features
 
@@ -60,3 +61,69 @@
 - No analytics or telemetry is collected; network traffic only comes from the remote connections you configure and the local file server you start.
 - Privileged modes are opt-in and do not survive a reboot. Root sees everything; Shizuku and ADB cannot read other apps' `/data/data`. Deleting inside privileged folders skips the recycle bin, and some direct-read modules (thumbnails, EXIF, archives, analysis) may not work there.
 - On some devices that do not expose a USB volume's underlying path to apps, the volume is still listed and marked "access not granted" instead of being hidden (a system limitation).
+
+---
+
+<a id="zh"></a>
+[English](#english) | **中文** · [返回 README](../README.zh-CN.md)
+
+# 功能特性
+
+**本地文件**
+- 浏览内部存储、存储卡与 USB 存储（U 盘 / 移动硬盘），展示容量占用；插拔存储自动检测并刷新。
+- 常用目录快捷入口、可点击的路径面包屑、收藏夹、最近访问、目录内前进 / 后退。
+- 新建文件夹 / 文件、重命名、删除（默认移入回收站）、创建符号链接；多选复制 / 剪切 / 粘贴，带进度与后台传输队列（可取消 / 重试）。
+- 排序、显示 / 隐藏隐藏文件、文件标签颜色标记、图片 / 视频缩略图。
+
+**标签页与会话**
+- 多标签浏览：底部标签栏可切换 / 新建 / 关闭，并带一个 **Home** 按钮可一键回到首页。
+- 回到首页会记录会话，并出现「**继续浏览**」入口，可恢复全部标签及其所在目录；内存中的会话在应用完全关闭后才清除。
+- 设置 → 常规：**记住上次会话**（默认关闭）；**显示 / 隐藏标签栏**（隐藏即单标签浏览）；以及从首页打开目录时是**附加**到当前会话还是**重置**（默认重置）。
+- 返回按层级进行：系统返回先逐级回退当前标签页的页内历史，最后才回到首页。
+
+**查看与工具**
+- 应用内预览图片 / PDF / 音频 / 文本（文本可简单编辑）；视频等其余文件交给系统「打开方式」；分享文件。
+- 查看 EXIF / 媒体信息，旋转、另存为、设为壁纸；音频后台播放（通知栏 / 锁屏可控）。
+- 文件校验和（SHA-256 / MD5）、文件夹大小按需统计。
+- 搜索：按名称递归搜索、过滤（大小 / 时间 / 扩展名 / 类型）、全文内容搜索、保存的搜索。
+- 外观：主题（跟随系统 / 浅色 / 深色 / 纯黑）、自定义主色、首页布局、列表 / 网格与图标大小。
+- 为「打开方式」指定默认应用；界面语言（跟随系统 / 简体中文 / English，默认跟随系统）。
+
+**压缩 / 归档**
+- 创建 / 解压 / 查看 ZIP、TAR、TAR.GZ；ZIP 支持 AES-256 加密（可选密码）。
+
+**存储分析**
+- 分类占用、最大文件、重复文件检测、智能清理（空文件 / 空目录 / 临时文件）、存储趋势。
+
+**远程位置**（WebDAV / FTP / SFTP / SMB，全部由 Rust 实现）
+- 连接管理（增删改、测试连接），支持导入 / 导出与二维码分享。
+- 与本地一致的浏览、新建、重命名、删除；本地与远程之间复制 / 移动；远程按名称递归搜索。
+- 远程文件可在应用内预览，或下载到缓存后交给系统打开；从其它应用拖入的文件可直接落到远程目录。
+
+**本机文件服务器**（HTTP/WebDAV + FTP）
+- 在手机上直接开启服务供局域网访问：浏览器可浏览 / 下载，并可上传文件、新建文件夹。
+- 可通过 WebDAV 映射为网络驱动器（Windows / macOS / Linux）；FTP 支持被动与主动模式。
+- 多用户（每个账号可限定子目录、可设为只读）、访问日志与当前连接。
+
+**安全与隐私**
+- 应用锁：启动或回到前台时验证设备锁屏凭证。
+- 隐私空间：把文件移入应用私有目录，常规文件管理器中不可见。
+- 安全删除：删除前先覆盖写入（SSD 因磨损均衡，意义有限）。
+
+**高权限模式**（Root / Shizuku / ADB）
+- Android 11+ 下「所有文件访问」仍不包含 `Android/data`、`Android/obb` 及其它应用的 `/data/data`；安序可借用更高权限来管理这些目录。
+- **Root** 可见全部文件；**Shizuku** 与 **ADB** 可访问 `Android/data` 与 `Android/obb`（ADB 无需安装 Shizuku，用开发者选项中的配对码配对一次即可）。
+- 三种模式共用同一个 Rust 辅助进程 `ordo-privd`，通过带令牌鉴权的本地回环套接字通信。在「设置 → 安全与隐私 → 权限模式」中配置。
+
+**诊断与拖放**
+- Flutter / Dart 未捕获异常与 Rust panic 会记录到日志文件，可在设置中查看 / 导出 / 清空。
+- 在分屏 / 多窗口下，把相册等其它应用的文件直接拖入安序窗口，即可复制到当前浏览的目录。
+
+## 说明与限制
+
+- FTP 仅支持明文（未实现 FTPS）；WebDAV 支持 HTTPS 且可选择信任自签名证书。内置 FTP 服务同样为明文，请仅在可信局域网中使用。
+- SMB 的共享名可以留空，此时连接根目录会列出服务器上的全部共享。
+- 连接密码以明文保存在应用私有目录的 `ordo_connections.json`。
+- 应用没有统计 / 上报，不会向开发者上传任何数据；只有你主动配置的远程连接与局域网文件服务器会产生网络流量。
+- 高权限模式需手动开启且**重启后不保留**。Root 可见全部文件；Shizuku 与 ADB **看不到**其它应用的 `/data/data`。在受保护目录中删除会跳过回收站，且直接读取文件的模块（缩略图、EXIF、压缩包、存储分析）可能不可用。
+- 部分设备若未向应用开放 USB 卷的底层路径，仍会列出该卷并标注「未开放访问」，而不是直接隐藏（受系统限制）。
