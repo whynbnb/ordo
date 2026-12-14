@@ -243,6 +243,32 @@ fn copy_symlink(src: &Path, dest: &Path) -> std::io::Result<()> {
     }
 }
 
+fn copy_file_chunked(src: &Path, dest: &Path, job: Option<&Job>) -> std::io::Result<()> {
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let mut input = std::fs::File::open(src)?;
+    let mut output = std::fs::File::create(dest)?;
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        if let Some(job) = job {
+            if job.is_cancelled() {
+                return Err(cancelled_err());
+            }
+        }
+        let read = input.read(&mut buffer)?;
+        if read == 0 {
+            break;
+        }
+        output.write_all(&buffer[..read])?;
+        if let Some(job) = job {
+            job.add(read as u64);
+        }
+    }
+    output.sync_all()?;
+    Ok(())
+}
+
 fn copy_recursive(src: &Path, dest: &Path, job: Option<&Job>) -> std::io::Result<()> {
     if let Some(job) = job {
         if job.is_cancelled() {
@@ -261,14 +287,7 @@ fn copy_recursive(src: &Path, dest: &Path, job: Option<&Job>) -> std::io::Result
         }
         Ok(())
     } else {
-        if let Some(parent) = dest.parent() {
-            std::fs::create_dir_all(parent)?;
-        }
-        std::fs::copy(src, dest)?;
-        if let Some(job) = job {
-            job.add(meta.len());
-        }
-        Ok(())
+        copy_file_chunked(src, dest, job)
     }
 }
 
@@ -449,6 +468,28 @@ fn transfer(sources: &[String], dest: &str, is_move: bool, job: Option<&Job>) ->
         let src_size = path_size(src_str);
         let target = unique_dest(dest_dir, &base_name, src_is_dir);
 
+        let staged_copy = || -> std::io::Result<()> {
+            let stage = crate::atomic::temp_sibling(dest_dir);
+            match copy_recursive(src, &stage, job) {
+                Ok(()) => {
+                    if let Some(job) = job {
+                        if job.is_cancelled() {
+                            let _ = remove_path(&stage);
+                            return Err(cancelled_err());
+                        }
+                    }
+                    if let Err(error) = std::fs::rename(&stage, &target) {
+                        let _ = remove_path(&stage);
+                        return Err(error);
+                    }
+                    Ok(())
+                }
+                Err(error) => {
+                    let _ = remove_path(&stage);
+                    Err(error)
+                }
+            }
+        };
         let result = if is_move {
             match std::fs::rename(src, &target) {
                 Ok(_) => {
@@ -457,19 +498,17 @@ fn transfer(sources: &[String], dest: &str, is_move: bool, job: Option<&Job>) ->
                     }
                     Ok(())
                 }
-                // 仅跨文件系统时退化为复制 + 删除。
-                Err(e) if is_cross_device(&e) => {
-                    copy_recursive(src, &target, job).and_then(|_| {
-                        remove_path(src).map_err(|remove_error| {
-                            let _ = remove_path(&target);
-                            remove_error
-                        })
+                // 仅跨文件系统时退化为复制 + 删除；复制先落到临时路径，失败/取消不留半成品。
+                Err(e) if is_cross_device(&e) => staged_copy().and_then(|_| {
+                    remove_path(src).map_err(|remove_error| {
+                        let _ = remove_path(&target);
+                        remove_error
                     })
-                }
+                }),
                 Err(e) => Err(e),
             }
         } else {
-            copy_recursive(src, &target, job)
+            staged_copy()
         };
 
         match result {
@@ -790,8 +829,7 @@ pub fn write_bytes(path: &str, bytes: &[u8]) -> Result<FileEntry, String> {
     if p.is_dir() {
         return Err("目标是文件夹".into());
     }
-    let mut f = std::fs::File::create(p).map_err(|e| format!("写入失败：{e}"))?;
-    f.write_all(bytes).map_err(|e| format!("写入失败：{e}"))?;
+    crate::atomic::write(p, bytes).map_err(|e| format!("写入失败：{e}"))?;
     stat(path)
 }
 

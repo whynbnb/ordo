@@ -31,7 +31,7 @@ fn save(items: &[Favorite]) -> Result<(), String> {
         let _ = std::fs::create_dir_all(parent);
     }
     let text = serde_json::to_string_pretty(items).map_err(|e| format!("序列化失败：{e}"))?;
-    std::fs::write(file, text).map_err(|e| format!("保存失败：{e}"))
+    crate::atomic::write(&file, text.as_bytes()).map_err(|e| format!("保存失败：{e}"))
 }
 
 pub fn add(name: &str, path: &str) -> Result<Vec<Favorite>, String> {
@@ -42,11 +42,16 @@ pub fn add(name: &str, path: &str) -> Result<Vec<Favorite>, String> {
     let mut items = list();
     if !items.iter().any(|favorite| favorite.path == path) {
         let label = if name.trim().is_empty() {
-            path.trim_end_matches('/')
+            let derived = path
+                .trim_end_matches('/')
                 .rsplit('/')
                 .next()
-                .unwrap_or(path)
-                .to_string()
+                .unwrap_or("");
+            if derived.is_empty() {
+                path.to_string()
+            } else {
+                derived.to_string()
+            }
         } else {
             name.trim().to_string()
         };
@@ -60,6 +65,7 @@ pub fn add(name: &str, path: &str) -> Result<Vec<Favorite>, String> {
 }
 
 pub fn remove(path: &str) -> Result<Vec<Favorite>, String> {
+    let path = path.trim();
     let mut items = list();
     items.retain(|favorite| favorite.path != path);
     save(&items)?;

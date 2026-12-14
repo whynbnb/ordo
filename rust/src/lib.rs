@@ -8,6 +8,7 @@
 mod analyze;
 pub mod api;
 mod archive;
+mod atomic;
 mod cleanup;
 mod crash;
 mod favorites;

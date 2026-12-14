@@ -25,12 +25,15 @@ fn measure(root: &str) -> Result<(u64, u64), String> {
             continue;
         };
         for item in reader.flatten() {
-            let Ok(meta) = item.metadata() else {
+            let Ok(file_type) = item.file_type() else {
                 continue;
             };
-            if meta.is_dir() {
+            if file_type.is_symlink() {
+                continue;
+            }
+            if file_type.is_dir() {
                 stack.push(item.path());
-            } else {
+            } else if let Ok(meta) = item.metadata() {
                 bytes += meta.len();
                 files += 1;
             }
@@ -61,7 +64,7 @@ fn save(all: &HashMap<String, Vec<Snapshot>>) -> Result<(), String> {
         let _ = std::fs::create_dir_all(dir);
     }
     let text = serde_json::to_string(all).map_err(|e| format!("序列化失败：{e}"))?;
-    std::fs::write(path, text).map_err(|e| format!("保存失败：{e}"))
+    crate::atomic::write(&path, text.as_bytes()).map_err(|e| format!("保存失败：{e}"))
 }
 
 fn now_secs() -> i64 {

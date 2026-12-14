@@ -32,7 +32,14 @@ pub fn rotate(path: &str, direction: &str) -> Result<Value, String> {
 
     let image = image::open(path).map_err(|e| format!("无法解码图片：{e}"))?;
     let rotated = apply(&image, direction)?;
-    rotated.save(path).map_err(|e| format!("保存失败：{e}"))?;
+    let format = image::ImageFormat::from_path(path)
+        .map_err(|_| "不支持该图片格式的旋转".to_string())?;
+    let mut buffer = Vec::new();
+    rotated
+        .write_to(&mut Cursor::new(&mut buffer), format)
+        .map_err(|e| format!("编码失败：{e}"))?;
+    crate::atomic::write(std::path::Path::new(path), &buffer)
+        .map_err(|e| format!("保存失败：{e}"))?;
     Ok(json!({ "width": rotated.width(), "height": rotated.height() }))
 }
 

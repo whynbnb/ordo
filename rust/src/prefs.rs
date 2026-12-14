@@ -31,7 +31,7 @@ fn save_map(map: &Map<String, Value>) -> Result<(), String> {
         let _ = std::fs::create_dir_all(parent);
     }
     let text = serde_json::to_string_pretty(map).map_err(|e| format!("序列化失败：{e}"))?;
-    std::fs::write(file, text).map_err(|e| format!("保存失败：{e}"))
+    crate::atomic::write(&file, text.as_bytes()).map_err(|e| format!("保存失败：{e}"))
 }
 
 /// 返回全部偏好（键 -> 字符串值）。

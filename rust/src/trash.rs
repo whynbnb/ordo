@@ -59,7 +59,7 @@ fn write_index(items: &[TrashEntry]) -> Result<(), String> {
         let _ = std::fs::create_dir_all(parent);
     }
     let text = serde_json::to_string(items).map_err(|e| format!("序列化失败：{e}"))?;
-    std::fs::write(file, text).map_err(|e| format!("保存失败：{e}"))
+    crate::atomic::write(&file, text.as_bytes()).map_err(|e| format!("保存失败：{e}"))
 }
 
 pub fn list() -> Vec<TrashEntry> {
@@ -259,12 +259,16 @@ fn dir_size(path: &Path) -> u64 {
             continue;
         };
         for item in reader.flatten() {
-            if let Ok(meta) = item.metadata() {
-                if meta.is_dir() {
-                    stack.push(item.path());
-                } else {
-                    total += meta.len();
-                }
+            let Ok(file_type) = item.file_type() else {
+                continue;
+            };
+            if file_type.is_symlink() {
+                continue;
+            }
+            if file_type.is_dir() {
+                stack.push(item.path());
+            } else if let Ok(meta) = item.metadata() {
+                total += meta.len();
             }
         }
     }

@@ -77,22 +77,30 @@ pub fn create(
         let total: u64 = sources.iter().map(|path| crate::api::path_size(path)).sum();
         job.set_total(total);
     }
-    match detect(dest)? {
-        Format::Zip => create_zip(sources, dest, password, job),
+    let dest_path = Path::new(dest);
+    let parent = dest_path.parent().unwrap_or_else(|| Path::new("."));
+    std::fs::create_dir_all(parent).map_err(|e| format!("创建压缩包失败：{e}"))?;
+    let temp = crate::atomic::temp_sibling(parent);
+    // 排除目标压缩包自身与临时文件，避免压缩到源目录内部时把自身卷进去。
+    let skip = [dest_path.to_path_buf(), temp.clone()];
+    let result = match detect(dest)? {
+        Format::Zip => create_zip(sources, &temp, password, job, &skip),
         Format::Tar => {
-            let file = File::create(dest).map_err(|e| format!("创建压缩包失败：{e}"))?;
+            let file = File::create(&temp).map_err(|e| format!("创建压缩包失败：{e}"))?;
             let mut builder = TarBuilder::new(file);
             for source in sources {
-                add_tar(&mut builder, source, job)?;
+                add_tar(&mut builder, source, job, &skip)?;
             }
-            builder.finish().map_err(|e| format!("写入压缩包失败：{e}"))
+            builder
+                .finish()
+                .map_err(|e| format!("写入压缩包失败：{e}"))
         }
         Format::TarGz => {
-            let file = File::create(dest).map_err(|e| format!("创建压缩包失败：{e}"))?;
+            let file = File::create(&temp).map_err(|e| format!("创建压缩包失败：{e}"))?;
             let encoder = GzEncoder::new(file, Compression::default());
             let mut builder = TarBuilder::new(encoder);
             for source in sources {
-                add_tar(&mut builder, source, job)?;
+                add_tar(&mut builder, source, job, &skip)?;
             }
             builder
                 .finish()
@@ -105,14 +113,43 @@ pub fn create(
                 .map_err(|e| format!("写入压缩包失败：{e}"))?;
             Ok(())
         }
+    };
+    match result {
+        Ok(()) => {
+            if let Err(error) = std::fs::rename(&temp, dest_path) {
+                let _ = std::fs::remove_file(&temp);
+                Err(format!("写入压缩包失败：{error}"))
+            } else {
+                Ok(())
+            }
+        }
+        Err(error) => {
+            let _ = std::fs::remove_file(&temp);
+            Err(error)
+        }
     }
+}
+
+fn same_path(a: &Path, b: &Path) -> bool {
+    if a == b {
+        return true;
+    }
+    match (std::fs::canonicalize(a), std::fs::canonicalize(b)) {
+        (Ok(a), Ok(b)) => a == b,
+        _ => false,
+    }
+}
+
+fn is_skipped(path: &Path, skip: &[PathBuf]) -> bool {
+    skip.iter().any(|s| same_path(path, s))
 }
 
 fn create_zip(
     sources: &[String],
-    dest: &str,
+    dest: &Path,
     password: &str,
     job: Option<&Job>,
+    skip: &[PathBuf],
 ) -> Result<(), String> {
     let file = File::create(dest).map_err(|e| format!("创建压缩包失败：{e}"))?;
     let mut writer = ZipWriter::new(file);
@@ -123,10 +160,13 @@ fn create_zip(
     };
     for source in sources {
         let path = Path::new(source);
+        if is_skipped(path, skip) {
+            continue;
+        }
         let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
             continue;
         };
-        add_zip(&mut writer, path, &name, password, job)?;
+        add_zip(&mut writer, path, &name, password, job, skip)?;
     }
     writer
         .finish()
@@ -140,11 +180,15 @@ fn add_zip(
     entry_name: &str,
     password: Option<&str>,
     job: Option<&Job>,
+    skip: &[PathBuf],
 ) -> Result<(), String> {
     if let Some(job) = job {
         if job.is_cancelled() {
             return Err(cancelled());
         }
+    }
+    if is_skipped(path, skip) {
+        return Ok(());
     }
     let meta =
         std::fs::symlink_metadata(path).map_err(|e| format!("无法读取 {entry_name}：{e}"))?;
@@ -169,6 +213,7 @@ fn add_zip(
                 &format!("{entry_name}/{child_name}"),
                 password,
                 job,
+                skip,
             )?;
         }
     } else {
@@ -205,12 +250,16 @@ fn add_tar<W: Write>(
     builder: &mut TarBuilder<W>,
     source: &str,
     job: Option<&Job>,
+    skip: &[PathBuf],
 ) -> Result<(), String> {
     let path = Path::new(source);
+    if is_skipped(path, skip) {
+        return Ok(());
+    }
     let Some(name) = path.file_name().map(|n| n.to_string_lossy().into_owned()) else {
         return Ok(());
     };
-    add_tar_path(builder, path, &name, job)
+    add_tar_path(builder, path, &name, job, skip)
 }
 
 fn add_tar_path<W: Write>(
@@ -218,11 +267,15 @@ fn add_tar_path<W: Write>(
     path: &Path,
     entry_name: &str,
     job: Option<&Job>,
+    skip: &[PathBuf],
 ) -> Result<(), String> {
     if let Some(job) = job {
         if job.is_cancelled() {
             return Err(cancelled());
         }
+    }
+    if is_skipped(path, skip) {
+        return Ok(());
     }
     let meta =
         std::fs::symlink_metadata(path).map_err(|e| format!("无法读取 {entry_name}：{e}"))?;
@@ -241,6 +294,7 @@ fn add_tar_path<W: Write>(
                 &item.path(),
                 &format!("{entry_name}/{child_name}"),
                 job,
+                skip,
             )?;
         }
     } else {
@@ -656,6 +710,27 @@ mod tests {
         extract(&archive, &out.to_string_lossy(), "s3cret", None, None).unwrap();
         assert_eq!(std::fs::read_to_string(out.join("b.txt")).unwrap(), "world");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn create_inside_source_skips_archive_itself() {
+        let dir = temp("selfinclude");
+        std::fs::create_dir_all(dir.join("folder")).unwrap();
+        std::fs::write(dir.join("folder/a.txt"), b"hello").unwrap();
+        let archive = dir.join("folder/out.zip");
+        create(
+            &[dir.join("folder").to_string_lossy().into_owned()],
+            &archive.to_string_lossy(),
+            "",
+            None,
+        )
+        .unwrap();
+        assert!(archive.is_file());
+        let entries = list(&archive.to_string_lossy()).unwrap();
+        assert!(!entries
+            .iter()
+            .any(|entry| entry.name.contains("out.zip") || entry.name.contains(".ordo-tmp")));
         let _ = std::fs::remove_dir_all(&dir);
     }
 
