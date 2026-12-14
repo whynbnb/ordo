@@ -30,14 +30,17 @@ fn unique_name(dir: &Path, base: &str) -> String {
 }
 
 fn move_path(source: &Path, target: &Path) -> Result<(), String> {
-    if std::fs::rename(source, target).is_ok() {
-        return Ok(());
+    match std::fs::rename(source, target) {
+        Ok(_) => return Ok(()),
+        Err(error)
+            if error.kind() == std::io::ErrorKind::CrossesDevices
+                || error.raw_os_error() == Some(18) => {}
+        Err(error) => return Err(format!("{error}")),
     }
     crate::server::fsutil::copy_path(source, target).map_err(|e| format!("{e}"))?;
-    if source.is_dir() {
-        std::fs::remove_dir_all(source).map_err(|e| format!("{e}"))?;
-    } else {
-        std::fs::remove_file(source).map_err(|e| format!("{e}"))?;
+    if let Err(error) = crate::server::fsutil::remove_path(source) {
+        let _ = crate::server::fsutil::remove_path(target);
+        return Err(format!("{error}"));
     }
     Ok(())
 }
@@ -56,7 +59,7 @@ pub fn move_in(paths: &[String]) -> Value {
             continue;
         }
         let source = PathBuf::from(raw);
-        if !source.exists() {
+        if std::fs::symlink_metadata(&source).is_err() {
             errors.push(format!("{raw}: 不存在"));
             continue;
         }
@@ -105,7 +108,7 @@ pub fn restore(names: &[String], dest: &str) -> Value {
     let mut errors: Vec<String> = Vec::new();
     for name in names {
         let source = dir.join(name);
-        if !source.exists() {
+        if std::fs::symlink_metadata(&source).is_err() {
             errors.push(format!("{name}: 不存在"));
             continue;
         }

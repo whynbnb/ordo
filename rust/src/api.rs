@@ -208,7 +208,7 @@ pub fn rename(path: &str, new_name: &str) -> Result<FileEntry, String> {
     if dest == src {
         return stat(path);
     }
-    if dest.exists() {
+    if path_exists(&dest) {
         return Err("同名文件已存在".into());
     }
     std::fs::rename(src, &dest).map_err(|e| format!("重命名失败：{e}"))?;
@@ -223,6 +223,26 @@ fn cancelled_err() -> std::io::Error {
     std::io::Error::new(std::io::ErrorKind::Interrupted, "已取消")
 }
 
+/// 按原样复制一个符号链接（包括悬空链接），而不是跟随它。
+fn copy_symlink(src: &Path, dest: &Path) -> std::io::Result<()> {
+    if let Some(parent) = dest.parent() {
+        std::fs::create_dir_all(parent)?;
+    }
+    let target = std::fs::read_link(src)?;
+    #[cfg(unix)]
+    {
+        std::os::unix::fs::symlink(target, dest)
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = (target, dest);
+        Err(std::io::Error::new(
+            std::io::ErrorKind::Unsupported,
+            "当前平台不支持符号链接",
+        ))
+    }
+}
+
 fn copy_recursive(src: &Path, dest: &Path, job: Option<&Job>) -> std::io::Result<()> {
     if let Some(job) = job {
         if job.is_cancelled() {
@@ -231,8 +251,7 @@ fn copy_recursive(src: &Path, dest: &Path, job: Option<&Job>) -> std::io::Result
     }
     let meta = std::fs::symlink_metadata(src)?;
     if meta.file_type().is_symlink() {
-        // 跳过符号链接，避免循环与越权复制。
-        return Ok(());
+        return copy_symlink(src, dest);
     }
     if meta.is_dir() {
         std::fs::create_dir_all(dest)?;
@@ -331,9 +350,13 @@ fn split_name(name: &str, is_dir: bool) -> (String, String) {
     }
 }
 
+fn path_exists(path: &Path) -> bool {
+    std::fs::symlink_metadata(path).is_ok()
+}
+
 fn unique_dest(dest_dir: &Path, name: &str, is_dir: bool) -> PathBuf {
     let candidate = dest_dir.join(name);
-    if !candidate.exists() {
+    if !path_exists(&candidate) {
         return candidate;
     }
     let (stem, ext) = split_name(name, is_dir);
@@ -345,10 +368,34 @@ fn unique_dest(dest_dir: &Path, name: &str, is_dir: bool) -> PathBuf {
             format!("{stem} ({i}).{ext}")
         };
         let candidate = dest_dir.join(new_name);
-        if !candidate.exists() {
+        if !path_exists(&candidate) {
             return candidate;
         }
         i += 1;
+    }
+}
+
+fn is_cross_device(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::CrossesDevices || error.raw_os_error() == Some(18)
+}
+
+/// 目标目录是否等于源目录或位于源目录内部（规范化后比较）。
+fn dest_inside_source(src: &Path, dest_dir: &Path) -> bool {
+    let Ok(src) = std::fs::canonicalize(src) else {
+        return false;
+    };
+    let Ok(dest) = std::fs::canonicalize(dest_dir) else {
+        return false;
+    };
+    dest == src || dest.starts_with(&src)
+}
+
+fn remove_path(path: &Path) -> std::io::Result<()> {
+    let meta = std::fs::symlink_metadata(path)?;
+    if meta.file_type().is_dir() {
+        std::fs::remove_dir_all(path)
+    } else {
+        std::fs::remove_file(path)
     }
 }
 
@@ -374,10 +421,22 @@ fn transfer(sources: &[String], dest: &str, is_move: bool, job: Option<&Job>) ->
             continue;
         }
         if let Some(parent) = src.parent() {
-            if parent == dest_dir {
+            if is_move && parent == dest_dir {
                 errors.push(format!("{src_str}：源与目标在同一目录"));
                 continue;
             }
+        }
+        let meta = match std::fs::symlink_metadata(src) {
+            Ok(meta) => meta,
+            Err(e) => {
+                errors.push(format!("{src_str}：{e}"));
+                continue;
+            }
+        };
+        let src_is_dir = meta.is_dir();
+        if src_is_dir && dest_inside_source(src, dest_dir) {
+            errors.push(format!("{src_str}：目标不能位于源目录内部"));
+            continue;
         }
         let base_name = match src.file_name() {
             Some(n) => n.to_string_lossy().into_owned(),
@@ -386,7 +445,6 @@ fn transfer(sources: &[String], dest: &str, is_move: bool, job: Option<&Job>) ->
                 continue;
             }
         };
-        let src_is_dir = src.is_dir();
         let src_size = path_size(src_str);
         let target = unique_dest(dest_dir, &base_name, src_is_dir);
 
@@ -398,14 +456,16 @@ fn transfer(sources: &[String], dest: &str, is_move: bool, job: Option<&Job>) ->
                     }
                     Ok(())
                 }
-                // 跨文件系统时退化为复制 + 删除。
-                Err(_) => copy_recursive(src, &target, job).and_then(|_| {
-                    if src_is_dir {
-                        std::fs::remove_dir_all(src)
-                    } else {
-                        std::fs::remove_file(src)
-                    }
-                }),
+                // 仅跨文件系统时退化为复制 + 删除。
+                Err(e) if is_cross_device(&e) => {
+                    copy_recursive(src, &target, job).and_then(|_| {
+                        remove_path(src).map_err(|remove_error| {
+                            let _ = remove_path(&target);
+                            remove_error
+                        })
+                    })
+                }
+                Err(e) => Err(e),
             }
         } else {
             copy_recursive(src, &target, job)
@@ -747,6 +807,60 @@ mod tests {
         assert_eq!(value["size"], 150);
         assert_eq!(value["files"], 2);
         assert_eq!(value["dirs"], 1);
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn copy_into_same_dir_and_reject_descendant() {
+        let dir = std::env::temp_dir().join(format!("ordo_copy_same_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("folder")).unwrap();
+        std::fs::write(dir.join("folder/a.txt"), b"a").unwrap();
+
+        // 同目录复制自动改名，而不是报错。
+        let copied = copy(
+            &[dir.join("folder/a.txt").to_string_lossy().into_owned()],
+            dir.join("folder").to_string_lossy().as_ref(),
+            None,
+        );
+        assert_eq!(copied["done"], 1);
+        assert!(dir.join("folder/a (1).txt").exists());
+
+        // 复制目录到自身子目录必须被拒绝，不能无限递归。
+        let nested = dir.join("folder/inner");
+        std::fs::create_dir_all(&nested).unwrap();
+        let bad = copy(
+            &[dir.join("folder").to_string_lossy().into_owned()],
+            nested.to_string_lossy().as_ref(),
+            None,
+        );
+        assert_eq!(bad["done"], 0);
+        assert!(!bad["errors"].as_array().unwrap().is_empty());
+        assert!(!nested.join("folder").exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn copy_preserves_symlinks() {
+        let dir = std::env::temp_dir().join(format!("ordo_copy_link_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(dir.join("src")).unwrap();
+        std::fs::create_dir_all(dir.join("dst")).unwrap();
+        std::fs::write(dir.join("src/a.txt"), b"a").unwrap();
+        std::os::unix::fs::symlink("a.txt", dir.join("src/link.txt")).unwrap();
+
+        let copied = copy(
+            &[dir.join("src").to_string_lossy().into_owned()],
+            dir.join("dst").to_string_lossy().as_ref(),
+            None,
+        );
+        assert_eq!(copied["done"], 1);
+        let link = dir.join("dst/src/link.txt");
+        assert!(std::fs::symlink_metadata(&link).is_ok());
+        assert_eq!(std::fs::read_link(&link).unwrap().to_string_lossy(), "a.txt");
 
         let _ = std::fs::remove_dir_all(&dir);
     }

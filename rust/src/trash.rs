@@ -99,15 +99,19 @@ fn trash_one(path: &str) -> Result<(), String> {
         std::fs::create_dir_all(parent).map_err(|e| format!("回收站不可用：{e}"))?;
     }
 
-    if std::fs::rename(source, &dest).is_err() {
-        // 跨文件系统时退化为复制 + 删除。
+    if let Err(rename_error) = std::fs::rename(source, &dest) {
+        // 仅跨文件系统时退化为复制 + 删除，其他错误直接返回。
+        if !(rename_error.kind() == std::io::ErrorKind::CrossesDevices
+            || rename_error.raw_os_error() == Some(18))
+        {
+            return Err(format!("移入回收站失败：{rename_error}"));
+        }
         crate::server::fsutil::copy_path(source, &dest)
             .map_err(|e| format!("移入回收站失败：{e}"))?;
-        let _ = if is_dir {
-            std::fs::remove_dir_all(source)
-        } else {
-            std::fs::remove_file(source)
-        };
+        if let Err(error) = crate::server::fsutil::remove_path(source) {
+            let _ = crate::server::fsutil::remove_path(&dest);
+            return Err(format!("移入回收站失败：{error}"));
+        }
     }
 
     let size = if is_dir { dir_size(&dest) } else { meta.len() };
@@ -142,16 +146,20 @@ pub fn restore(ids: &[String]) -> Value {
         if let Some(parent) = dest.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let result = if std::fs::rename(&source, &dest).is_ok() {
-            Ok(())
-        } else {
-            crate::server::fsutil::copy_path(&source, &dest).and_then(|_| {
-                if entry.is_dir {
-                    std::fs::remove_dir_all(&source)
-                } else {
-                    std::fs::remove_file(&source)
-                }
-            })
+        let result = match std::fs::rename(&source, &dest) {
+            Ok(_) => Ok(()),
+            Err(error)
+                if error.kind() == std::io::ErrorKind::CrossesDevices
+                    || error.raw_os_error() == Some(18) =>
+            {
+                crate::server::fsutil::copy_path(&source, &dest).and_then(|_| {
+                    crate::server::fsutil::remove_path(&source).map_err(|remove_error| {
+                        let _ = crate::server::fsutil::remove_path(&dest);
+                        remove_error
+                    })
+                })
+            }
+            Err(error) => Err(error),
         };
         match result {
             Ok(_) => {

@@ -77,11 +77,24 @@ pub fn mime_for(name: &str) -> &'static str {
     }
 }
 
-/// 递归复制（不跟随符号链接）。
+/// 递归复制（不跟随符号链接，按原样重建链接）。
 pub fn copy_path(from: &Path, to: &Path) -> io::Result<()> {
     let meta = fs::symlink_metadata(from)?;
     if meta.file_type().is_symlink() {
-        return Ok(());
+        if let Some(parent) = to.parent() {
+            fs::create_dir_all(parent)?;
+        }
+        let target = fs::read_link(from)?;
+        #[cfg(unix)]
+        return std::os::unix::fs::symlink(target, to);
+        #[cfg(not(unix))]
+        {
+            let _ = (target, to);
+            return Err(io::Error::new(
+                io::ErrorKind::Unsupported,
+                "当前平台不支持符号链接",
+            ));
+        }
     }
     if meta.is_dir() {
         fs::create_dir_all(to)?;
@@ -95,6 +108,16 @@ pub fn copy_path(from: &Path, to: &Path) -> io::Result<()> {
             fs::create_dir_all(parent)?;
         }
         fs::copy(from, to).map(|_| ())
+    }
+}
+
+/// 删除路径；符号链接只删除链接本身，不跟随进入目标。
+pub fn remove_path(path: &Path) -> io::Result<()> {
+    let meta = fs::symlink_metadata(path)?;
+    if meta.file_type().is_dir() {
+        fs::remove_dir_all(path)
+    } else {
+        fs::remove_file(path)
     }
 }
 
