@@ -533,7 +533,7 @@ fn put(mut req: Request, access: &Access) {
             .write(true)
             .create_new(true)
             .open(&temp)?;
-        let mut reader = req.as_reader();
+        let reader = req.as_reader();
         let mut buffer = vec![0u8; 64 * 1024];
         loop {
             let read = reader.read(&mut buffer)?;

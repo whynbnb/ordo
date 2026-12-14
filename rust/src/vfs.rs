@@ -165,8 +165,12 @@ pub fn create_file(path: &str) -> Result<FileEntry, String> {
 
 pub fn read_text(path: &str, max_bytes: u64) -> Result<Value, String> {
     if let Some((_, id, inner)) = remote::parse(path) {
-        let data = remote::read(&id, &inner)?;
-        let size = data.len() as u64;
+        let data = remote::read_prefix(&id, &inner, max_bytes)?;
+        let size = if max_bytes == 0 || (data.len() as u64) < max_bytes {
+            data.len() as u64
+        } else {
+            crate::vfs::stat(path).map(|entry| entry.size).unwrap_or(data.len() as u64)
+        };
         let limit = if max_bytes == 0 {
             data.len()
         } else {
@@ -182,8 +186,12 @@ pub fn read_text(path: &str, max_bytes: u64) -> Result<Value, String> {
         }));
     }
     if privileged::should_route(path) {
-        let data = privileged::read(path)?;
-        let size = data.len() as u64;
+        let data = privileged::read_prefix(path, max_bytes)?;
+        let size = if max_bytes == 0 || (data.len() as u64) < max_bytes {
+            data.len() as u64
+        } else {
+            privileged::stat(path).map(|entry| entry.size).unwrap_or(data.len() as u64)
+        };
         let limit = if max_bytes == 0 {
             data.len()
         } else {
@@ -667,9 +675,7 @@ fn digest_bytes(data: &[u8], algorithm: &str) -> String {
 pub fn hash(path: &str, algorithm: &str) -> Result<Value, String> {
     let algorithm = normalize_algorithm(algorithm)?;
     let (hex, size) = if let Some((_, id, inner)) = remote::parse(path) {
-        let data = remote::read(&id, &inner)?;
-        let size = data.len() as u64;
-        (digest_bytes(&data, algorithm), size)
+        remote::hash_file(&id, &inner, algorithm)?
     } else if privileged::should_route(path) {
         let meta = privileged::stat(path)?;
         if meta.is_dir {

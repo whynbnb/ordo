@@ -250,6 +250,18 @@ pub fn read(path: &str) -> Result<Vec<u8>, String> {
         .map_err(|e| format!("解码失败：{e}"))
 }
 
+/// 读取受保护文件的前 `max_bytes` 字节（0 表示完整读取）。
+pub fn read_prefix(path: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+    let data = call(
+        "read_prefix",
+        json!({ "path": path, "max": max_bytes }),
+    )?;
+    let encoded = data["data"].as_str().ok_or_else(|| "读取失败".to_string())?;
+    base64::engine::general_purpose::STANDARD
+        .decode(encoded)
+        .map_err(|e| format!("解码失败：{e}"))
+}
+
 pub fn write(path: &str, bytes: &[u8]) -> Result<FileEntry, String> {
     let encoded = base64::engine::general_purpose::STANDARD.encode(bytes);
     decode_entry(call("write", json!({ "path": path, "data": encoded }))?)

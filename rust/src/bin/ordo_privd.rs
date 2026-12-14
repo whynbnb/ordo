@@ -181,6 +181,19 @@ fn dispatch(request: &Value) -> Value {
             },
             Err(error) => err(error),
         },
+        "read_prefix" => {
+            let path = match string_field(request, "path") {
+                Ok(path) => path,
+                Err(error) => return err(error),
+            };
+            let max = request["max"].as_u64().unwrap_or(0);
+            match api::read_bytes_prefix(&path, max) {
+                Ok(bytes) => ok(json!({
+                    "data": base64::engine::general_purpose::STANDARD.encode(&bytes),
+                })),
+                Err(error) => err(error),
+            }
+        }
         "write" => {
             let path = match string_field(request, "path") {
                 Ok(path) => path,

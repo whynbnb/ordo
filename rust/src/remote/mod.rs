@@ -10,6 +10,7 @@ pub mod smb;
 pub mod webdav;
 
 use serde::{Deserialize, Serialize};
+use sha2::Digest as _;
 use std::collections::HashMap;
 use std::io::Write;
 use std::path::PathBuf;
@@ -98,6 +99,16 @@ pub trait RemoteFs {
         Ok(data.len() as u64)
     }
 
+    /// 只读取远程文件前 `max_bytes` 字节（0 表示完整读取）。
+    fn read_prefix(&mut self, inner: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+        let data = self.read(inner)?;
+        if max_bytes == 0 || data.len() as u64 <= max_bytes {
+            Ok(data)
+        } else {
+            Ok(data[..max_bytes as usize].to_vec())
+        }
+    }
+
     fn write(&mut self, inner: &str, data: &[u8]) -> Result<(), String>;
     fn mkdir(&mut self, inner: &str) -> Result<(), String>;
     fn remove(&mut self, inner: &str, is_dir: bool) -> Result<(), String>;
@@ -131,6 +142,18 @@ enum Op {
         dest: String,
         job_id: u64,
         reply: Sender<Result<u64, String>>,
+    },
+    ReadPrefix {
+        id: String,
+        inner: String,
+        max: u64,
+        reply: Sender<Result<Vec<u8>, String>>,
+    },
+    Hash {
+        id: String,
+        inner: String,
+        algorithm: String,
+        reply: Sender<Result<(String, u64), String>>,
     },
     Write {
         id: String,
@@ -378,6 +401,83 @@ fn read_impl(id: &str, inner: &str, job_id: u64) -> Result<Vec<u8>, String> {
     recv(rx)
 }
 
+pub fn read_prefix(id: &str, inner: &str, max: u64) -> Result<Vec<u8>, String> {
+    let (tx, rx) = mpsc::channel();
+    send_cmd(Cmd::Run(Op::ReadPrefix {
+        id: id.into(),
+        inner: inner.into(),
+        max,
+        reply: tx,
+    }));
+    recv(rx)
+}
+
+/// 流式计算远程文件哈希（sha256 / md5），返回 (hex, 字节数)。
+pub fn hash_file(id: &str, inner: &str, algorithm: &str) -> Result<(String, u64), String> {
+    let algorithm = match algorithm.to_ascii_lowercase().as_str() {
+        "" | "sha256" | "sha-256" | "sha2" => "sha256".to_string(),
+        "md5" => "md5".to_string(),
+        other => return Err(format!("不支持的算法：{other}")),
+    };
+    let (tx, rx) = mpsc::channel();
+    send_cmd(Cmd::Run(Op::Hash {
+        id: id.into(),
+        inner: inner.into(),
+        algorithm,
+        reply: tx,
+    }));
+    recv(rx)
+}
+
+struct HashingWriter {
+    md5: Option<md5::Context>,
+    sha: Option<sha2::Sha256>,
+    size: u64,
+}
+
+impl HashingWriter {
+    fn new(algorithm: &str) -> Self {
+        Self {
+            md5: (algorithm == "md5").then(md5::Context::new),
+            sha: (algorithm != "md5").then(sha2::Sha256::new),
+            size: 0,
+        }
+    }
+
+    fn finish(self) -> (String, u64) {
+        if let Some(context) = self.md5 {
+            (format!("{:x}", context.compute()), self.size)
+        } else {
+            use sha2::Digest;
+            let hasher = self.sha.expect("hasher");
+            let hex = hasher
+                .finalize()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            (hex, self.size)
+        }
+    }
+}
+
+impl Write for HashingWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        if let Some(context) = &mut self.md5 {
+            context.consume(buf);
+        }
+        if let Some(hasher) = &mut self.sha {
+            use sha2::Digest;
+            hasher.update(buf);
+        }
+        self.size += buf.len() as u64;
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// 把远程文件流式下载到本地路径（由调用方保证路径为临时路径或允许覆盖）。
 pub fn download_to_file(
     id: &str,
@@ -539,6 +639,28 @@ impl WorkerState {
                     let _ = file.flush();
                     let _ = file.sync_all();
                     Ok(written)
+                });
+                let _ = reply.send(r);
+            }
+            Op::ReadPrefix {
+                id,
+                inner,
+                max,
+                reply,
+            } => {
+                let r = self.with_session(&id, |c| c.read_prefix(&inner, max));
+                let _ = reply.send(r);
+            }
+            Op::Hash {
+                id,
+                inner,
+                algorithm,
+                reply,
+            } => {
+                let r = self.with_session(&id, |c| {
+                    let mut writer = HashingWriter::new(&algorithm);
+                    c.read_to_writer(&inner, &mut writer, None)?;
+                    Ok(writer.finish())
                 });
                 let _ = reply.send(r);
             }

@@ -831,6 +831,24 @@ pub fn read_bytes(path: &str) -> Result<Vec<u8>, String> {
     std::fs::read(p).map_err(|e| format!("读取失败：{e}"))
 }
 
+/// 读取文件前 `max_bytes` 字节（0 表示完整读取）。
+pub fn read_bytes_prefix(path: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+    if max_bytes == 0 {
+        return read_bytes(path);
+    }
+    let p = Path::new(path);
+    let meta = std::fs::metadata(p).map_err(|e| format!("无法读取：{e}"))?;
+    if meta.is_dir() {
+        return Err("这是一个文件夹".into());
+    }
+    let file = std::fs::File::open(p).map_err(|e| format!("打开失败：{e}"))?;
+    let mut data = Vec::with_capacity(max_bytes.min(1 << 20) as usize);
+    Read::take(file, max_bytes)
+        .read_to_end(&mut data)
+        .map_err(|e| format!("读取失败：{e}"))?;
+    Ok(data)
+}
+
 pub fn write_bytes(path: &str, bytes: &[u8]) -> Result<FileEntry, String> {
     let p = Path::new(path);
     if p.is_dir() {

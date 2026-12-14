@@ -275,6 +275,24 @@ impl RemoteFs for SmbRemote {
         }
     }
 
+    fn read_prefix(&mut self, inner: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+        if max_bytes == 0 {
+            return self.read(inner);
+        }
+        let (share, rel) = self.resolve(inner);
+        let share = share.ok_or_else(|| "请先进入一个共享".to_string())?;
+        self.ensure_tree(&share)?;
+        let handle = self.handle.clone();
+        let SmbRemote { client, trees, .. } = self;
+        let tree = trees.get(&share).expect("tree exists");
+        let reader = handle
+            .block_on(client.open_file_reader(tree, &rel))
+            .map_err(|e| format!("下载失败：{e}"))?;
+        handle
+            .block_on(reader.read_at(0, max_bytes))
+            .map_err(|e| format!("读取失败：{e}"))
+    }
+
     fn read_to_writer(
         &mut self,
         inner: &str,

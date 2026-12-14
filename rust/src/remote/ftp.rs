@@ -166,6 +166,31 @@ impl RemoteFs for FtpRemote {
         Ok(data)
     }
 
+    fn read_prefix(&mut self, inner: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+        if max_bytes == 0 {
+            return self.read(inner);
+        }
+        let path = self.full(inner);
+        let mut transfer = self
+            .stream
+            .retr_as_stream(&path)
+            .map_err(|e| format!("下载失败：{e}"))?;
+        let mut data = Vec::with_capacity(max_bytes.min(1 << 20) as usize);
+        let mut buffer = [0u8; 64 * 1024];
+        while (data.len() as u64) < max_bytes {
+            let want = (max_bytes - data.len() as u64).min(buffer.len() as u64) as usize;
+            let read = transfer
+                .read(&mut buffer[..want])
+                .map_err(|e| format!("读取失败：{e}"))?;
+            if read == 0 {
+                break;
+            }
+            data.extend_from_slice(&buffer[..read]);
+        }
+        let _ = transfer.finish();
+        Ok(data)
+    }
+
     fn read_to_writer(
         &mut self,
         inner: &str,

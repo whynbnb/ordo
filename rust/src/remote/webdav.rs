@@ -200,6 +200,31 @@ impl RemoteFs for WebdavRemote {
         Ok(data)
     }
 
+    fn read_prefix(&mut self, inner: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+        if max_bytes == 0 {
+            return self.read(inner);
+        }
+        let url = self.url(inner);
+        let response = self
+            .request("GET", &url)
+            .header("Range", format!("bytes=0-{}", max_bytes - 1))
+            .send()
+            .map_err(|e| format!("下载失败：{e}"))?;
+        let status = response.status();
+        if status.as_u16() == 416 {
+            return Ok(Vec::new());
+        }
+        if !status.is_success() {
+            return Err(format!("下载失败：{status}"));
+        }
+        let mut data = Vec::with_capacity(max_bytes.min(1 << 20) as usize);
+        response
+            .take(max_bytes)
+            .read_to_end(&mut data)
+            .map_err(|e| format!("读取失败：{e}"))?;
+        Ok(data)
+    }
+
     fn read_to_writer(
         &mut self,
         inner: &str,
