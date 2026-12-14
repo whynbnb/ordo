@@ -23,7 +23,7 @@ pub fn decode(value: &str) -> String {
         .into_owned()
 }
 
-/// 在 `root` 下安全解析相对路径：阻止 `..` 越权与 NUL。
+/// 在 `root` 下安全解析相对路径：阻止 `..` 越权、NUL，以及经由符号链接逃逸。
 pub fn resolve_rel(root: &Path, rel: &str) -> Option<PathBuf> {
     let mut path = root.to_path_buf();
     for segment in rel.split('/') {
@@ -34,6 +34,33 @@ pub fn resolve_rel(root: &Path, rel: &str) -> Option<PathBuf> {
             return None;
         }
         path.push(segment);
+    }
+
+    let canonical_root = fs::canonicalize(root).ok()?;
+    // 找到已存在的最长祖先并检查其真实路径仍在根目录内；不存在的尾部按字面拼接。
+    let mut probe = path.as_path();
+    loop {
+        match fs::canonicalize(probe) {
+            Ok(canonical) => {
+                if !canonical.starts_with(&canonical_root) {
+                    return None;
+                }
+                break;
+            }
+            Err(_) => {
+                // 悬空符号链接无法 canonicalize，直接拒绝，避免后续写入跟随到根外。
+                if fs::symlink_metadata(probe)
+                    .map(|meta| meta.file_type().is_symlink())
+                    .unwrap_or(false)
+                {
+                    return None;
+                }
+                match probe.parent() {
+                    Some(parent) if parent != probe => probe = parent,
+                    _ => return None,
+                }
+            }
+        }
     }
     Some(path)
 }

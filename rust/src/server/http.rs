@@ -200,7 +200,7 @@ fn get(req: Request, access: &Access, head: bool) {
 
     if fs_path.is_dir() {
         if !url.ends_with('/') {
-            let location = format!("{}/", fsutil::encode_path(&url));
+            let location = format!("{url}/");
             let response = Response::empty(301)
                 .with_header(Header::from_bytes(&b"Location"[..], location.as_bytes()).unwrap());
             let _ = req.respond(response);
@@ -241,23 +241,25 @@ fn get(req: Request, access: &Access, head: bool) {
         if let Some((start, end)) = parse_range(&range, len) {
             use std::io::{Seek, SeekFrom};
             if let Ok(mut file) = std::fs::File::open(&fs_path) {
-                let mut buffer = vec![0u8; (end - start + 1) as usize];
-                if file.seek(SeekFrom::Start(start)).is_ok() && file.read_exact(&mut buffer).is_ok()
-                {
+                if file.seek(SeekFrom::Start(start)).is_ok() {
+                    let length = end - start + 1;
                     let content_range = format!("bytes {start}-{end}/{len}");
-                    let response = Response::from_data(buffer)
-                        .with_status_code(206)
-                        .with_header(
-                            Header::from_bytes(&b"Content-Type"[..], content_type.as_bytes())
-                                .unwrap(),
-                        )
-                        .with_header(
-                            Header::from_bytes(&b"Accept-Ranges"[..], &b"bytes"[..]).unwrap(),
-                        )
-                        .with_header(
-                            Header::from_bytes(&b"Content-Range"[..], content_range.as_bytes())
-                                .unwrap(),
-                        );
+                    let mut response = Response::new(
+                        206u16.into(),
+                        Vec::new(),
+                        file.take(length),
+                        Some(length as usize),
+                        None,
+                    );
+                    for (name, value) in [
+                        ("Content-Type", content_type.as_bytes()),
+                        ("Accept-Ranges", b"bytes".as_slice()),
+                        ("Content-Range", content_range.as_bytes()),
+                    ] {
+                        if let Ok(header) = Header::from_bytes(name.as_bytes(), value) {
+                            response = response.with_header(header);
+                        }
+                    }
                     let _ = req.respond(response);
                     return;
                 }
@@ -527,15 +529,15 @@ fn delete(req: Request, access: &Access) {
         respond_text(req, 403, "禁止访问".into());
         return;
     };
-    let result = if fs_path.is_dir() {
-        std::fs::remove_dir_all(&fs_path)
-    } else if fs_path.exists() {
-        std::fs::remove_file(&fs_path)
-    } else {
+    if fs_path == access.root {
+        respond_text(req, 403, "禁止删除共享根目录".into());
+        return;
+    }
+    if std::fs::symlink_metadata(&fs_path).is_err() {
         respond_text(req, 404, "未找到".into());
         return;
-    };
-    match result {
+    }
+    match fsutil::remove_path(&fs_path) {
         Ok(_) => respond(req, 204, Vec::new(), ""),
         Err(e) => respond_text(req, 500, format!("删除失败：{e}")),
     }
@@ -575,6 +577,92 @@ fn destination_path(value: &str) -> String {
     fsutil::decode(path.split('?').next().unwrap_or("/"))
 }
 
+fn is_cross_device(error: &std::io::Error) -> bool {
+    error.kind() == std::io::ErrorKind::CrossesDevices || error.raw_os_error() == Some(18)
+}
+
+fn temp_sibling(parent: &Path) -> PathBuf {
+    let mut index = 0u32;
+    loop {
+        let candidate = parent.join(format!(".ordo-tmp-{}-{index}", random_token()));
+        if std::fs::symlink_metadata(&candidate).is_err() {
+            return candidate;
+        }
+        index += 1;
+    }
+}
+
+/// 把已准备好的临时路径放到目标位置；覆盖时先备份旧目标，失败则恢复。
+fn replace_target(temp: &Path, target: &Path) -> std::io::Result<Option<PathBuf>> {
+    let parent = target
+        .parent()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "无效目标"))?;
+    if std::fs::symlink_metadata(target).is_ok() {
+        let backup = temp_sibling(parent);
+        std::fs::rename(target, &backup)?;
+        match std::fs::rename(temp, target) {
+            Ok(_) => Ok(Some(backup)),
+            Err(error) => {
+                let _ = std::fs::rename(&backup, target);
+                let _ = fsutil::remove_path(temp);
+                Err(error)
+            }
+        }
+    } else {
+        match std::fs::rename(temp, target) {
+            Ok(_) => Ok(None),
+            Err(error) => {
+                let _ = fsutil::remove_path(temp);
+                Err(error)
+            }
+        }
+    }
+}
+
+fn staged_copy(source: &Path, target: &Path) -> std::io::Result<()> {
+    let parent = target
+        .parent()
+        .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "无效目标"))?;
+    let temp = temp_sibling(parent);
+    if let Err(error) = fsutil::copy_path(source, &temp) {
+        let _ = fsutil::remove_path(&temp);
+        return Err(error);
+    }
+    if let Some(backup) = replace_target(&temp, target)? {
+        let _ = fsutil::remove_path(&backup);
+    }
+    Ok(())
+}
+
+fn staged_move(source: &Path, target: &Path) -> std::io::Result<()> {
+    match std::fs::rename(source, target) {
+        Ok(_) => Ok(()),
+        Err(error) if is_cross_device(&error) => {
+            let parent = target
+                .parent()
+                .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "无效目标"))?;
+            let temp = temp_sibling(parent);
+            if let Err(error) = fsutil::copy_path(source, &temp) {
+                let _ = fsutil::remove_path(&temp);
+                return Err(error);
+            }
+            let backup = replace_target(&temp, target)?;
+            if let Err(error) = fsutil::remove_path(source) {
+                let _ = fsutil::remove_path(target);
+                if let Some(backup) = backup {
+                    let _ = std::fs::rename(&backup, target);
+                }
+                return Err(error);
+            }
+            if let Some(backup) = backup {
+                let _ = fsutil::remove_path(&backup);
+            }
+            Ok(())
+        }
+        Err(error) => Err(error),
+    }
+}
+
 fn move_or_copy(req: Request, access: &Access, is_move: bool) {
     if access.read_only {
         respond_text(req, 403, "服务器为只读".into());
@@ -595,38 +683,31 @@ fn move_or_copy(req: Request, access: &Access, is_move: bool) {
         respond_text(req, 403, "目标路径非法".into());
         return;
     };
-    if !source.exists() {
+    if source == access.root || target == access.root {
+        respond_text(req, 403, "不能操作共享根目录".into());
+        return;
+    }
+    if source == target || target.starts_with(&source) || source.starts_with(&target) {
+        respond_text(req, 403, "源与目标路径冲突".into());
+        return;
+    }
+    if std::fs::symlink_metadata(&source).is_err() {
         respond_text(req, 404, "源不存在".into());
         return;
     }
     let overwrite = header(&req, "overwrite")
         .map(|v| v.eq_ignore_ascii_case("t"))
         .unwrap_or(true);
-    let target_existed = target.exists();
-    if target_existed {
-        if !overwrite {
-            respond_text(req, 412, "目标已存在".into());
-            return;
-        }
-        let _ = if target.is_dir() {
-            std::fs::remove_dir_all(&target)
-        } else {
-            std::fs::remove_file(&target)
-        };
+    let target_existed = std::fs::symlink_metadata(&target).is_ok();
+    if target_existed && !overwrite {
+        respond_text(req, 412, "目标已存在".into());
+        return;
     }
 
     let result = if is_move {
-        std::fs::rename(&source, &target).or_else(|_| {
-            fsutil::copy_path(&source, &target).and_then(|_| {
-                if source.is_dir() {
-                    std::fs::remove_dir_all(&source)
-                } else {
-                    std::fs::remove_file(&source)
-                }
-            })
-        })
+        staged_move(&source, &target)
     } else {
-        fsutil::copy_path(&source, &target)
+        staged_copy(&source, &target)
     };
 
     match result {

@@ -232,6 +232,9 @@ pub fn start(config: ServerConfig) -> Result<ServerStatus, String> {
         if user.username.trim().is_empty() || user.password.is_empty() {
             return Err("多用户账号需要填写用户名与密码".into());
         }
+        if !user.path.trim().is_empty() && fsutil::resolve_rel(&root, user.path.trim()).is_none() {
+            return Err(format!("账号 {} 的限定目录无效", user.username));
+        }
     }
 
     stop();
@@ -505,6 +508,89 @@ mod tests {
 
         stop();
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn http_blocks_escape_root_delete_and_self_move() {
+        let _guard = TEST_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+        let dir = temp_dir("http_guard");
+        let outside = temp_dir("http_outside");
+        std::fs::write(dir.join("keep.txt"), "keep").unwrap();
+        std::fs::write(outside.join("secret.txt"), "secret").unwrap();
+        std::fs::create_dir_all(dir.join("dir/sub")).unwrap();
+        std::fs::write(dir.join("dir/file.txt"), "data").unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(outside.join("secret.txt"), dir.join("leak.txt")).unwrap();
+
+        let status = start(ServerConfig {
+            http: true,
+            ..base_config(&dir)
+        })
+        .unwrap();
+        let base = format!("http://127.0.0.1:{}/", status.http_port.unwrap());
+        let client = reqwest::blocking::Client::new();
+
+        // 共享根目录不可被删除。
+        let response = client.delete(&base).send().unwrap();
+        assert_eq!(response.status().as_u16(), 403);
+        assert!(dir.join("keep.txt").exists());
+
+        // 符号链接不能读出根目录外文件，也不能经由链接写入。
+        #[cfg(unix)]
+        {
+            let response = client.get(format!("{base}leak.txt")).send().unwrap();
+            assert_eq!(response.status().as_u16(), 403);
+            assert!(!response.text().unwrap().contains("secret"));
+
+            let response = client
+                .put(format!("{base}leak.txt"))
+                .body("overwritten")
+                .send()
+                .unwrap();
+            assert_eq!(response.status().as_u16(), 403);
+            assert_eq!(
+                std::fs::read_to_string(outside.join("secret.txt")).unwrap(),
+                "secret"
+            );
+        }
+
+        // 自身 MOVE 不能删掉源文件。
+        let response = client
+            .request(
+                reqwest::Method::from_bytes(b"MOVE").unwrap(),
+                format!("{base}keep.txt"),
+            )
+            .header("Destination", format!("{base}keep.txt"))
+            .send()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 403);
+        assert!(dir.join("keep.txt").exists());
+
+        // 目录不能复制/移动到自身子目录。
+        let response = client
+            .request(
+                reqwest::Method::from_bytes(b"COPY").unwrap(),
+                format!("{base}dir"),
+            )
+            .header("Destination", format!("{base}dir/sub"))
+            .send()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 403);
+        assert!(!dir.join("dir/sub/dir").exists());
+
+        // Range 请求正确返回部分内容。
+        let response = client
+            .get(format!("{base}keep.txt"))
+            .header("Range", "bytes=1-2")
+            .send()
+            .unwrap();
+        assert_eq!(response.status().as_u16(), 206);
+        assert_eq!(response.headers()["content-range"], "bytes 1-2/4");
+        assert_eq!(response.text().unwrap(), "ee");
+
+        stop();
+        let _ = std::fs::remove_dir_all(&dir);
+        let _ = std::fs::remove_dir_all(&outside);
     }
 
     #[test]

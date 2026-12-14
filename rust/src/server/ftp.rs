@@ -164,12 +164,16 @@ impl Session {
                     .find(|u| u.username == self.pending_user && u.password == argument)
                     .cloned();
                 if let Some(user) = matched {
-                    self.root = if user.path.trim().is_empty() {
-                        self.ctx.root.clone()
+                    let root = if user.path.trim().is_empty() {
+                        Some(self.ctx.root.clone())
                     } else {
                         fsutil::resolve_rel(&self.ctx.root, user.path.trim())
-                            .unwrap_or_else(|| self.ctx.root.clone())
                     };
+                    let Some(root) = root else {
+                        write_line(writer, "530 Login incorrect.")?;
+                        return Ok(true);
+                    };
+                    self.root = root;
                     self.read_only = self.ctx.read_only || user.read_only;
                     self.authenticated = true;
                     self.cwd = "/".to_string();
