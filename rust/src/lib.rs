@@ -514,7 +514,13 @@ pub unsafe extern "C" fn ordo_copy_file(
     job_id: u64,
 ) -> *mut c_char {
     guard(|| match (read_str(source), read_str(dest)) {
-        (Ok(s), Ok(d)) => result(vfs::copy_file(&s, &d, job_id)),
+        (Ok(s), Ok(d)) => {
+            let res = vfs::copy_file(&s, &d, job_id);
+            if let Some(job) = crate::jobs::get(job_id) {
+                job.complete();
+            }
+            result(res)
+        }
         (Err(e), _) | (_, Err(e)) => err(e),
     })
 }
@@ -811,8 +817,19 @@ pub unsafe extern "C" fn ordo_net_download(
     job_id: u64,
 ) -> *mut c_char {
     guard(|| match read_str(uri) {
-        Ok(uri) => result(download_to_cache(&uri, job_id)),
-        Err(e) => err(e),
+        Ok(uri) => {
+            let res = download_to_cache(&uri, job_id);
+            if let Some(job) = crate::jobs::get(job_id) {
+                job.complete();
+            }
+            result(res)
+        }
+        Err(e) => {
+            if let Some(job) = crate::jobs::get(job_id) {
+                job.complete();
+            }
+            err(e)
+        }
     })
 }
 

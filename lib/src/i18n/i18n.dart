@@ -721,6 +721,9 @@ const Map<String, String> enErrorMessages = {
   '压缩包包含不支持的条目类型': 'Archive contains an unsupported entry type',
   '解压路径包含符号链接': 'Extraction path contains a symlink',
   '启动高权限服务失败': 'Failed to start privilege service',
+  '高权限服务请求过大': 'Privilege service request too large',
+  '网络位置不支持复制符号链接':
+      'Copying symlinks is not supported for network locations',
 };
 
 /// Rust 错误信息前缀（含分隔符）-> 英文前缀。

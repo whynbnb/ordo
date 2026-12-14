@@ -8,7 +8,7 @@ use crate::privileged;
 use crate::remote::{self, RemoteEntry};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::Path;
 
 fn is_remote(path: &str) -> bool {
@@ -296,6 +296,10 @@ fn copy_entry(source: &str, dest: &str, job: Option<&Job>) -> Result<(), String>
         }
     }
     let meta = stat(source)?;
+    if meta.is_symlink {
+        // 不跟随符号链接，避免循环递归或把源目录之外的内容复制到远程。
+        return Err("网络位置不支持复制符号链接".into());
+    }
     if meta.is_dir {
         ensure_dir(dest)?;
         for child in list(source)? {
@@ -717,7 +721,63 @@ pub fn copy_file(source: &str, dest: &str, job_id: u64) -> Result<FileEntry, Str
     if privileged::should_route(source) || privileged::should_route(dest) {
         return privileged::copy_file(source, dest);
     }
-    std::fs::copy(source, dest).map_err(|e| format!("复制失败：{e}"))?;
+    let job = crate::jobs::get(job_id);
+    if let Some(job) = &job {
+        if job.is_cancelled() {
+            return Err("已取消".into());
+        }
+    }
+    let src_meta = std::fs::metadata(source).map_err(|e| format!("复制失败：{e}"))?;
+    if src_meta.is_dir() {
+        return Err("这是一个文件夹".into());
+    }
+    let dest_path = Path::new(dest);
+    let parent = dest_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    std::fs::create_dir_all(&parent).map_err(|e| format!("复制失败：{e}"))?;
+    let temp = crate::atomic::temp_sibling(&parent);
+    let result = (|| -> Result<(), String> {
+        let mut input = std::fs::File::open(source).map_err(|e| format!("复制失败：{e}"))?;
+        let mut output = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)
+            .map_err(|e| format!("复制失败：{e}"))?;
+        if let Some(job) = &job {
+            job.set_total_if_unknown(src_meta.len());
+        }
+        let mut buffer = vec![0u8; 64 * 1024];
+        loop {
+            if let Some(job) = &job {
+                if job.is_cancelled() {
+                    return Err("已取消".into());
+                }
+            }
+            let read = input
+                .read(&mut buffer)
+                .map_err(|e| format!("复制失败：{e}"))?;
+            if read == 0 {
+                break;
+            }
+            output
+                .write_all(&buffer[..read])
+                .map_err(|e| format!("复制失败：{e}"))?;
+            if let Some(job) = &job {
+                job.add(read as u64);
+            }
+        }
+        output
+            .sync_all()
+            .map_err(|e| format!("复制失败：{e}"))?;
+        drop(output);
+        std::fs::rename(&temp, dest_path).map_err(|e| format!("复制失败：{e}"))
+    })();
+    if let Err(error) = result {
+        let _ = std::fs::remove_file(&temp);
+        return Err(error);
+    }
     api::stat(dest)
 }
 
