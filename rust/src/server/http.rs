@@ -6,9 +6,9 @@
 
 use super::fsutil;
 use super::ServerCtx;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
 use tiny_http::{Header, Request, Response, Server};
@@ -18,9 +18,22 @@ pub fn bind(port: u16) -> Result<Server, String> {
 }
 
 pub fn serve(server: Server, ctx: Arc<ServerCtx>, stop: Arc<AtomicBool>) {
+    let active = Arc::new(AtomicUsize::new(0));
     while !stop.load(Ordering::Relaxed) {
         match server.recv_timeout(Duration::from_millis(200)) {
-            Ok(Some(request)) => handle(request, &ctx),
+            Ok(Some(request)) => {
+                if active.load(Ordering::Relaxed) >= 24 {
+                    respond_text(request, 503, "服务器繁忙".into());
+                    continue;
+                }
+                active.fetch_add(1, Ordering::Relaxed);
+                let ctx = ctx.clone();
+                let active = active.clone();
+                std::thread::spawn(move || {
+                    handle(request, &ctx);
+                    active.fetch_sub(1, Ordering::Relaxed);
+                });
+            }
             Ok(None) => {}
             Err(_) => {}
         }
@@ -505,18 +518,40 @@ fn put(mut req: Request, access: &Access) {
         respond_text(req, 405, "目标是目录".into());
         return;
     }
-    let existed = fs_path.exists();
-    let mut body = Vec::new();
-    if req.as_reader().read_to_end(&mut body).is_err() {
-        respond_text(req, 500, "读取请求失败".into());
+    let existed = std::fs::symlink_metadata(&fs_path).is_ok();
+    let parent = fs_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| PathBuf::from("."));
+    if let Err(e) = std::fs::create_dir_all(&parent) {
+        respond_text(req, 500, format!("写入失败：{e}"));
         return;
     }
-    if let Some(parent) = fs_path.parent() {
-        let _ = std::fs::create_dir_all(parent);
-    }
-    match std::fs::write(&fs_path, &body) {
+    let temp = crate::atomic::temp_sibling(&parent);
+    let result = (|| -> std::io::Result<()> {
+        let mut out = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&temp)?;
+        let mut reader = req.as_reader();
+        let mut buffer = vec![0u8; 64 * 1024];
+        loop {
+            let read = reader.read(&mut buffer)?;
+            if read == 0 {
+                break;
+            }
+            out.write_all(&buffer[..read])?;
+        }
+        out.sync_all()?;
+        drop(out);
+        std::fs::rename(&temp, &fs_path)
+    })();
+    match result {
         Ok(_) => respond(req, if existed { 204 } else { 201 }, Vec::new(), ""),
-        Err(e) => respond_text(req, 500, format!("写入失败：{e}")),
+        Err(e) => {
+            let _ = std::fs::remove_file(&temp);
+            respond_text(req, 500, format!("写入失败：{e}"));
+        }
     }
 }
 
