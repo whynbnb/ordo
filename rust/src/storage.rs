@@ -433,8 +433,17 @@ fn add_hint_only_volumes(hints: &[StorageHint], volumes: &mut Vec<Volume>) {
         if !state.is_empty() && state != "mounted" && state != "mounted_ro" {
             continue;
         }
-        let Some(path) = hint.path.as_deref() else {
-            continue;
+        let owned_path;
+        let path = match hint.path.as_deref().map(str::trim).filter(|p| !p.is_empty()) {
+            Some(path) => path,
+            None => {
+                let uuid = hint.uuid().trim();
+                if uuid.is_empty() {
+                    continue;
+                }
+                owned_path = format!("/storage/{uuid}");
+                owned_path.as_str()
+            }
         };
         let path = path.trim_end_matches('/');
         if path.is_empty() {

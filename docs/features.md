@@ -59,7 +59,7 @@
 - SMB share name may be left empty; the connection root then lists every share on the server.
 - Connection passwords are stored in plaintext in the app's private directory (`ordo_connections.json`).
 - No analytics or telemetry is collected; network traffic only comes from the remote connections you configure and the local file server you start.
-- Privileged modes are opt-in and do not survive a reboot. Root sees everything; Shizuku and ADB cannot read other apps' `/data/data`. Deleting inside privileged folders skips the recycle bin, and some direct-read modules (thumbnails, EXIF, archives, analysis) may not work there.
+- Privileged modes are opt-in; the selected mode is remembered and Ordo tries to restore it on the next launch (it may need to be re-enabled if Root / Shizuku / ADB is unavailable). Root sees everything; Shizuku and ADB cannot read other apps' `/data/data`. Deleting inside privileged folders skips the recycle bin, and some direct-read modules (thumbnails, EXIF, archives, analysis) may not work there.
 - On some devices that do not expose a USB volume's underlying path to apps, the volume is still listed and marked "access not granted" instead of being hidden (a system limitation).
 
 ---
@@ -125,5 +125,5 @@
 - SMB 的共享名可以留空，此时连接根目录会列出服务器上的全部共享。
 - 连接密码以明文保存在应用私有目录的 `ordo_connections.json`。
 - 应用没有统计 / 上报，不会向开发者上传任何数据；只有你主动配置的远程连接与局域网文件服务器会产生网络流量。
-- 高权限模式需手动开启且**重启后不保留**。Root 可见全部文件；Shizuku 与 ADB **看不到**其它应用的 `/data/data`。在受保护目录中删除会跳过回收站，且直接读取文件的模块（缩略图、EXIF、压缩包、存储分析）可能不可用。
+- 高权限模式需手动开启；所选模式会被记住，下次启动时会自动尝试恢复（若 Root / Shizuku / ADB 不可用则需重新开启）。Root 可见全部文件；Shizuku 与 ADB **看不到**其它应用的 `/data/data`。在受保护目录中删除会跳过回收站，且直接读取文件的模块（缩略图、EXIF、压缩包、存储分析）可能不可用。
 - 部分设备若未向应用开放 USB 卷的底层路径，仍会列出该卷并标注「未开放访问」，而不是直接隐藏（受系统限制）。

@@ -119,7 +119,9 @@ val cargoNdkBuild = tasks.register<Exec>("cargoNdkBuild") {
     workingDir = rustCrateDir
     inputs.dir(File(rustCrateDir, "src"))
     inputs.file(File(rustCrateDir, "Cargo.toml"))
+    inputs.property("rustAbis", rustAbis.joinToString(","))
     outputs.dir(rustJniLibsDir)
+    outputs.dir(File(projectDir, "src/main/assets/privd"))
 
     doFirst {
         // 清理不再需要的 ABI，避免旧产物被误打包。
@@ -150,15 +152,19 @@ val cargoNdkBuild = tasks.register<Exec>("cargoNdkBuild") {
         )
         val assetsDir = File(projectDir, "src/main/assets/privd")
         assetsDir.mkdirs()
+        // 清理不再打包的 ABI，避免残留旧辅助进程。
+        assetsDir.listFiles()?.forEach { dir ->
+            if (dir.isDirectory && dir.name !in rustAbis) dir.deleteRecursively()
+        }
         rustAbis.forEach { abi ->
-            val triple = tripleOf[abi] ?: return@forEach
+            val triple = tripleOf[abi]
+                ?: throw GradleException("不支持的 Rust ABI：$abi")
             val binary = File(rustCrateDir, "target/$triple/release/ordo-privd")
-            if (binary.exists()) {
-                val destDir = File(assetsDir, abi).apply { mkdirs() }
-                binary.copyTo(File(destDir, "ordo-privd"), overwrite = true)
-            } else {
-                logger.warn("ordo-privd 未生成，跳过：${binary.absolutePath}")
+            if (!binary.exists()) {
+                throw GradleException("ordo-privd 未生成：${binary.absolutePath}")
             }
+            val destDir = File(assetsDir, abi).apply { mkdirs() }
+            binary.copyTo(File(destDir, "ordo-privd"), overwrite = true)
         }
     }
 }
