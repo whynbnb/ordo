@@ -5,7 +5,7 @@ use russh::client::{self, Handler};
 use russh_sftp::client::SftpSession;
 use std::sync::{Arc, OnceLock};
 use std::time::UNIX_EPOCH;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 fn runtime() -> &'static tokio::runtime::Runtime {
     static RT: OnceLock<tokio::runtime::Runtime> = OnceLock::new();
@@ -197,9 +197,20 @@ impl RemoteFs for SftpRemote {
 
     fn write(&mut self, inner: &str, data: &[u8]) -> Result<(), String> {
         let path = self.full(inner);
-        self.handle
-            .block_on(self.session.write(path, data))
-            .map_err(|e| format!("上传失败：{e}"))
+        let session = &self.session;
+        self.handle.block_on(async move {
+            // `SftpSession::write` 只带 WRITE 标志，不会创建新文件或截断旧内容。
+            let mut file = session
+                .create(path)
+                .await
+                .map_err(|e| format!("上传失败：{e}"))?;
+            file.write_all(data)
+                .await
+                .map_err(|e| format!("上传失败：{e}"))?;
+            file.close()
+                .await
+                .map_err(|e| format!("上传失败：{e}"))
+        })
     }
 
     fn mkdir(&mut self, inner: &str) -> Result<(), String> {

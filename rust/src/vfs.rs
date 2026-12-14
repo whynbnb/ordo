@@ -202,11 +202,25 @@ pub fn write_text(path: &str, content: &str) -> Result<FileEntry, String> {
     write(path, content.as_bytes())
 }
 
+fn remove_remote_recursive(id: &str, inner: &str, is_dir: bool) -> Result<(), String> {
+    if is_dir {
+        for entry in remote::list(id, inner)? {
+            let child = if inner == "/" || inner.is_empty() {
+                format!("/{}", entry.name)
+            } else {
+                format!("{}/{}", inner.trim_end_matches('/'), entry.name)
+            };
+            remove_remote_recursive(id, &child, entry.is_dir)?;
+        }
+    }
+    remote::remove(id, inner, is_dir)
+}
+
 pub fn remove_one(path: &str) -> Result<(), String> {
     match remote::parse(path) {
         Some((_, id, inner)) => {
             let entry = remote::stat(&id, &inner)?;
-            remote::remove(&id, &inner, entry.is_dir)
+            remove_remote_recursive(&id, &inner, entry.is_dir)
         }
         None => {
             if privileged::should_route(path) {
