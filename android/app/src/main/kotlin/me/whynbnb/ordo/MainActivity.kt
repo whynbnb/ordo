@@ -181,20 +181,36 @@ class MainActivity : FlutterActivity() {
                     result.success(true)
                 }
                 "storageVolumes" -> result.success(storageVolumes())
-                "videoThumbnail" -> result.success(videoThumbnail(call.argument("path")))
-                "pdfPageCount" -> result.success(
-                    pdfPageCount(call.argument("path"))
-                )
-                "pdfPage" -> result.success(
-                    pdfPage(
-                        call.argument("path"),
-                        call.argument<Int>("page") ?: 0,
-                        call.argument<Int>("width") ?: 1080,
-                    )
-                )
-                "setWallpaper" -> result.success(
-                    setWallpaper(call.argument<String>("path"))
-                )
+                "videoThumbnail" -> {
+                    val path = call.argument<String>("path")
+                    Thread {
+                        val data = videoThumbnail(path)
+                        runOnUiThread { result.success(data) }
+                    }.start()
+                }
+                "pdfPageCount" -> {
+                    val path = call.argument<String>("path")
+                    Thread {
+                        val count = pdfPageCount(path)
+                        runOnUiThread { result.success(count) }
+                    }.start()
+                }
+                "pdfPage" -> {
+                    val path = call.argument<String>("path")
+                    val page = call.argument<Int>("page") ?: 0
+                    val width = call.argument<Int>("width") ?: 1080
+                    Thread {
+                        val data = pdfPage(path, page, width)
+                        runOnUiThread { result.success(data) }
+                    }.start()
+                }
+                "setWallpaper" -> {
+                    val path = call.argument<String>("path")
+                    Thread {
+                        val ok = setWallpaper(path)
+                        runOnUiThread { result.success(ok) }
+                    }.start()
+                }
                 "paths" -> result.success(
                     mapOf(
                         "filesDir" to filesDir.absolutePath,
