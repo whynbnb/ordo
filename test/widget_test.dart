@@ -48,6 +48,14 @@ void main() {
       expect(parentOf('/'), '/');
     });
 
+    test('parentOf remote URIs', () {
+      expect(parentOf('webdav://abc/'), 'webdav://abc/');
+      expect(parentOf('webdav://abc'), 'webdav://abc');
+      expect(parentOf('webdav://abc/a'), 'webdav://abc/');
+      expect(parentOf('webdav://abc/a/b'), 'webdav://abc/a');
+      expect(parentOf('sftp://abc/a/b/'), 'sftp://abc/a');
+    });
+
     test('baseName', () {
       expect(baseName('/storage/emulated/0/a.txt'), 'a.txt');
       expect(baseName('/storage/emulated/0/'), '0');

@@ -30,6 +30,21 @@ String joinPath(String parent, String name) {
 
 String parentOf(String path) {
   if (path.isEmpty || path == '/') return '/';
+  if (isRemotePath(path)) {
+    final separator = path.indexOf('://');
+    if (separator < 0) return path;
+    final slash = path.indexOf('/', separator + 3);
+    if (slash < 0) return path;
+    final root = '${path.substring(0, slash)}/';
+    var trimmed = path;
+    while (trimmed.length > slash + 1 && trimmed.endsWith('/')) {
+      trimmed = trimmed.substring(0, trimmed.length - 1);
+    }
+    if (trimmed.length <= slash + 1) return root;
+    final index = trimmed.lastIndexOf('/');
+    if (index <= slash) return root;
+    return trimmed.substring(0, index);
+  }
   var p = path;
   while (p.length > 1 && p.endsWith('/')) {
     p = p.substring(0, p.length - 1);
