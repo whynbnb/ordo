@@ -124,14 +124,21 @@ pub fn read_text(path: &str, max_bytes: u64) -> Result<Value, String> {
         .take(limit)
         .read_to_end(&mut buf)
         .map_err(|e| format!("读取失败：{e}"))?;
-    match String::from_utf8(buf) {
-        Ok(content) => Ok(json!({
-            "content": content,
-            "truncated": size > limit,
-            "size": size,
-        })),
-        Err(_) => Err("不是文本文件（无法按 UTF-8 解码）".into()),
-    }
+    let content = match std::str::from_utf8(&buf) {
+        Ok(text) => text.to_string(),
+        Err(error) if size > limit && error.error_len().is_none() => {
+            // 截断点落在多字节字符中间时，退回到最后一个完整字符。
+            std::str::from_utf8(&buf[..error.valid_up_to()])
+                .map_err(|_| "不是文本文件（无法按 UTF-8 解码）".to_string())?
+                .to_string()
+        }
+        Err(_) => return Err("不是文本文件（无法按 UTF-8 解码）".into()),
+    };
+    Ok(json!({
+        "content": content,
+        "truncated": size > limit,
+        "size": size,
+    }))
 }
 
 pub fn create_dir(path: &str) -> Result<FileEntry, String> {
@@ -796,7 +803,7 @@ pub fn search_filtered(root: &str, query: &str, filter: &SearchFilter) -> Result
                     break;
                 }
             }
-            if is_dir {
+            if is_dir && !(filter.skip_hidden && name.starts_with('.')) {
                 stack.push(path);
             }
         }
@@ -836,6 +843,20 @@ pub fn write_bytes(path: &str, bytes: &[u8]) -> Result<FileEntry, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn read_text_truncates_on_utf8_boundary() {
+        let dir = std::env::temp_dir().join(format!("ordo_utf8_{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file = dir.join("cn.txt");
+        // 每个字 3 字节，截断到 5 字节会落在第二个字中间。
+        std::fs::write(&file, "中文测试").unwrap();
+        let value = read_text(&file.to_string_lossy(), 5).unwrap();
+        assert_eq!(value["content"], "中");
+        assert_eq!(value["truncated"], true);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 
     #[test]
     fn dir_size_counts_files_and_dirs() {

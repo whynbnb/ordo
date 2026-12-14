@@ -150,11 +150,25 @@ fn make_root(name: &str, path: &str, kind: &str, removable: bool) -> StorageRoot
 // ---------------------------------------------------------------------------
 
 fn unescape_mount(value: &str) -> String {
-    value
-        .replace("\\040", " ")
-        .replace("\\011", "\t")
-        .replace("\\012", "\n")
-        .replace("\\134", "\\")
+    let bytes = value.as_bytes();
+    let mut out = Vec::with_capacity(bytes.len());
+    let mut i = 0;
+    while i < bytes.len() {
+        if bytes[i] == b'\\' && i + 3 < bytes.len() {
+            let digits = &bytes[i + 1..i + 4];
+            if digits.iter().all(|b| (b'0'..=b'7').contains(b)) {
+                let code = (digits[0] as u16 - b'0' as u16) * 64
+                    + (digits[1] as u16 - b'0' as u16) * 8
+                    + (digits[2] as u16 - b'0' as u16);
+                out.push(code as u8);
+                i += 4;
+                continue;
+            }
+        }
+        out.push(bytes[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn read_mounts() -> Vec<Mount> {

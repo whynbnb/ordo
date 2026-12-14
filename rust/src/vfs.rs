@@ -147,6 +147,9 @@ pub fn create_dir(path: &str) -> Result<FileEntry, String> {
 pub fn create_file(path: &str) -> Result<FileEntry, String> {
     match remote::parse(path) {
         Some((_, id, inner)) => {
+            if remote::stat(&id, &inner).is_ok() {
+                return Err("路径已存在".into());
+            }
             remote::write(&id, &inner, &[])?;
             stat(path)
         }
@@ -530,7 +533,9 @@ fn search_remote_filtered(
                     break;
                 }
             }
-            if entry.is_dir {
+            if entry.is_dir
+                && !(filter.skip_hidden && entry.name.starts_with('.'))
+            {
                 stack.push(entry.path.clone());
             }
         }

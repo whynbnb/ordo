@@ -132,16 +132,23 @@ pub fn analyze(root: &str, job: Option<&Job>) -> Result<AnalyzeResult, String> {
         .collect();
 
     // 重复文件：仅对「同大小且 >= 4KB」的候选做哈希，并限制总数。
+    // 按大小排序且整组加入，避免随机截断导致漏掉同组重复项。
+    let mut groups: Vec<(u64, Vec<PathBuf>)> = size_groups
+        .into_iter()
+        .filter(|(_, files)| files.len() > 1)
+        .collect();
+    groups.sort_by(|a, b| b.0.cmp(&a.0));
     let mut candidates: Vec<PathBuf> = Vec::new();
-    for (_, files) in size_groups {
-        if files.len() > 1 {
-            candidates.extend(files);
+    for (_, mut files) in groups {
+        if candidates.len() + files.len() > MAX_CANDIDATES {
+            continue;
         }
+        files.sort();
+        candidates.extend(files);
         if candidates.len() >= MAX_CANDIDATES {
             break;
         }
     }
-    candidates.truncate(MAX_CANDIDATES);
 
     let mut by_hash: HashMap<String, Vec<PathBuf>> = HashMap::new();
     let mut hashed = 0u64;

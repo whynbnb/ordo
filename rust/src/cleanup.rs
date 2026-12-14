@@ -66,11 +66,14 @@ pub fn scan(root: &str, limit: usize) -> Result<Value, String> {
             let Ok(entry) = build_entry(&path, name.clone()) else {
                 continue;
             };
-            if entry.size == 0 {
-                empty_files.push(entry.clone());
-            }
             if is_temp(&name) {
                 temp_files.push(entry);
+            } else if entry.size == 0 {
+                empty_files.push(entry);
+            }
+            if empty_files.len() + temp_files.len() + empty_dirs.len() >= cap {
+                truncated = true;
+                break;
             }
         }
         if !has_entries && dir != start {
@@ -79,6 +82,9 @@ pub fn scan(root: &str, limit: usize) -> Result<Value, String> {
                     empty_dirs.push(entry);
                 }
             }
+        }
+        if truncated {
+            break;
         }
         stack.extend(subdirs);
         if empty_files.len() + temp_files.len() + empty_dirs.len() >= cap {
@@ -112,13 +118,14 @@ mod tests {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(dir.join("empty")).unwrap();
         std::fs::write(dir.join("zero.txt"), b"").unwrap();
+        std::fs::write(dir.join("zero.tmp"), b"").unwrap();
         std::fs::write(dir.join("cache.tmp"), b"junk data").unwrap();
         std::fs::write(dir.join("keep.txt"), b"keep").unwrap();
 
         let result = scan(dir.to_str().unwrap(), 100).unwrap();
         assert_eq!(result["empty_files"].as_array().unwrap().len(), 1);
         assert_eq!(result["empty_dirs"].as_array().unwrap().len(), 1);
-        assert_eq!(result["temp_files"].as_array().unwrap().len(), 1);
+        assert_eq!(result["temp_files"].as_array().unwrap().len(), 2);
         assert_eq!(result["reclaimable"].as_u64().unwrap(), 9);
         let _ = std::fs::remove_dir_all(&dir);
     }

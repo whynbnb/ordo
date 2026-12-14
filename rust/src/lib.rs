@@ -830,10 +830,27 @@ fn download_to_cache(uri: &str, job_id: u64) -> Result<serde_json::Value, String
         .collect();
     let nanos = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
-        .map(|d| d.as_millis())
+        .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let dest: PathBuf = cache.join(format!("{nanos}-{safe}"));
-    std::fs::write(&dest, data).map_err(|e| format!("写入缓存失败：{e}"))?;
+    let mut dest = cache.join(format!("{nanos}-{safe}"));
+    let mut file = loop {
+        match std::fs::OpenOptions::new()
+            .create_new(true)
+            .write(true)
+            .open(&dest)
+        {
+            Ok(file) => break file,
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
+                let id = std::process::id();
+                let tick = nanos % 1_000_000_007;
+                dest = cache.join(format!("{nanos}-{id}-{tick}-{safe}"));
+            }
+            Err(error) => return Err(format!("写入缓存失败：{error}")),
+        }
+    };
+    use std::io::Write;
+    file.write_all(&data)
+        .map_err(|e| format!("写入缓存失败：{e}"))?;
     let path = Path::new(&dest).to_string_lossy().into_owned();
     Ok(serde_json::json!({ "path": path, "name": name }))
 }
