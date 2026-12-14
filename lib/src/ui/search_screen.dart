@@ -51,6 +51,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void _onChanged(String value) {
     _debounce?.cancel();
     if (value.trim().isEmpty && !_options.hasFilters) {
+      _requestId++;
       setState(() {
         _outcome = null;
         _error = null;
@@ -417,15 +418,21 @@ class _FilterSheetState extends State<_FilterSheet> {
         .toList();
     final minMb = _parseMb(_minMb.text);
     final maxMb = _parseMb(_maxMb.text);
+    final initial = widget.initial;
+    final keepInitialAfter =
+        initial.after > 0 && _days == _daysFromAfter(initial.after);
     final after = _days <= 0
         ? 0
+        : keepInitialAfter
+        ? initial.after
         : DateTime.now()
-              .subtract(Duration(days: _days))
-              .millisecondsSinceEpoch ~/
-          1000;
+                  .subtract(Duration(days: _days))
+                  .millisecondsSinceEpoch ~/
+              1000;
     Navigator.pop(
       context,
       SearchOptions(
+        limit: initial.limit,
         minSize: minMb == null || minMb <= 0
             ? 0
             : (minMb * 1024 * 1024).round(),
@@ -433,9 +440,11 @@ class _FilterSheetState extends State<_FilterSheet> {
             ? 0
             : (maxMb * 1024 * 1024).round(),
         after: after,
+        before: initial.before,
         extensions: extensions,
         kind: _kind,
         content: _content,
+        contentMax: initial.contentMax,
         skipHidden: _skipHidden,
       ),
     );
