@@ -28,8 +28,9 @@ pub fn info(path: &str) -> Result<Value, String> {
         return Ok(Value::Object(map));
     }
 
-    let remote = crate::remote::is_remote(path);
-    let data = if remote { Some(vfs::read(path)?) } else { None };
+    let needs_memory =
+        crate::remote::is_remote(path) || crate::privileged::should_route(path);
+    let data = if needs_memory { Some(vfs::read(path)?) } else { None };
 
     if let Some((width, height)) = dimensions(path, data.as_deref()) {
         map.insert("width".into(), json!(width));

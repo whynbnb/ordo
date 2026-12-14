@@ -7,9 +7,25 @@ use image::ImageFormat;
 use sha2::{Digest, Sha256};
 
 pub fn thumbnail(path: &str, max_px: u32) -> Result<Vec<u8>, String> {
-    let meta = std::fs::metadata(path).map_err(|e| format!("无法读取：{e}"))?;
     let px = max_px.clamp(32, 1024);
-    let key = cache_key(path, &meta, px);
+    let privileged = crate::privileged::should_route(path);
+    let (size, modified): (u64, u128) = if privileged {
+        let entry = crate::vfs::stat(path)?;
+        (
+            entry.size,
+            (entry.modified.max(0) as u128) * 1_000_000_000,
+        )
+    } else {
+        let meta = std::fs::metadata(path).map_err(|e| format!("无法读取：{e}"))?;
+        let modified = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        (meta.len(), modified)
+    };
+    let key = cache_key(path, size, modified, px);
 
     if let Some(cache) = cache_file(&key) {
         if let Ok(bytes) = std::fs::read(&cache) {
@@ -19,7 +35,12 @@ pub fn thumbnail(path: &str, max_px: u32) -> Result<Vec<u8>, String> {
         }
     }
 
-    let image = image::open(path).map_err(|e| format!("无法解析图片：{e}"))?;
+    let image = if privileged {
+        let data = crate::vfs::read(path)?;
+        image::load_from_memory(&data).map_err(|e| format!("无法解析图片：{e}"))?
+    } else {
+        image::open(path).map_err(|e| format!("无法解析图片：{e}"))?
+    };
     let thumb = image.thumbnail(px, px).to_rgb8();
     let mut output = Vec::new();
     thumb
@@ -46,17 +67,11 @@ pub fn thumbnail(path: &str, max_px: u32) -> Result<Vec<u8>, String> {
     Ok(output)
 }
 
-fn cache_key(path: &str, meta: &std::fs::Metadata, px: u32) -> String {
-    let modified = meta
-        .modified()
-        .ok()
-        .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_nanos())
-        .unwrap_or(0);
+fn cache_key(path: &str, size: u64, modified: u128, px: u32) -> String {
     let mut hasher = Sha256::new();
     hasher.update(path.as_bytes());
     hasher.update(modified.to_le_bytes());
-    hasher.update(meta.len().to_le_bytes());
+    hasher.update(size.to_le_bytes());
     hasher.update(px.to_le_bytes());
     hasher
         .finalize()

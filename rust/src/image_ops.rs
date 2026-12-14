@@ -16,7 +16,7 @@ fn apply(image: &image::DynamicImage, direction: &str) -> Result<image::DynamicI
 
 /// 旋转图片（`left` / `right` / `180`），返回新的宽高。
 pub fn rotate(path: &str, direction: &str) -> Result<Value, String> {
-    if crate::remote::is_remote(path) {
+    if crate::remote::is_remote(path) || crate::privileged::should_route(path) {
         let data = crate::vfs::read(path)?;
         let image = image::load_from_memory(&data).map_err(|e| format!("无法解码图片：{e}"))?;
         let rotated = apply(&image, direction)?;
