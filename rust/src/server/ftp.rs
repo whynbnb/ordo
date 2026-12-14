@@ -365,8 +365,23 @@ impl Session {
         fsutil::resolve_rel(&self.root, ftp_path.trim_start_matches('/'))
     }
 
+    fn peer_matches(&self, ip: &str) -> bool {
+        match (
+            ip.parse::<std::net::IpAddr>(),
+            self.peer.parse::<std::net::IpAddr>(),
+        ) {
+            (Ok(a), Ok(b)) => a == b,
+            _ => false,
+        }
+    }
+
     fn enter_passive(&mut self, writer: &mut TcpStream, extended: bool) -> std::io::Result<()> {
-        match TcpListener::bind(("0.0.0.0", 0)) {
+        let bind_ip = if self.local_ip.is_empty() {
+            "0.0.0.0"
+        } else {
+            self.local_ip.as_str()
+        };
+        match TcpListener::bind((bind_ip, 0)) {
             Ok(listener) => {
                 let port = listener.local_addr().map(|a| a.port()).unwrap_or(0);
                 self.data = DataMode::Passive(listener);
@@ -413,6 +428,11 @@ impl Session {
             let ip = format!("{}.{}.{}.{}", parts[0], parts[1], parts[2], parts[3]);
             let port = (parts[4] as u16) * 256 + parts[5] as u16;
             if let Ok(addr) = format!("{ip}:{port}").parse::<SocketAddr>() {
+                if !self.peer_matches(&ip) {
+                    self.data = DataMode::None;
+                    write_line(writer, "501 PORT address must match control connection.")?;
+                    return Ok(());
+                }
                 self.data = DataMode::Active(addr);
                 write_line(writer, "200 PORT command successful.")?;
                 return Ok(());
@@ -432,6 +452,11 @@ impl Session {
         let parts: Vec<&str> = argument.split('|').filter(|p| !p.is_empty()).collect();
         if parts.len() >= 3 {
             if let Ok(addr) = format!("{}:{}", parts[1], parts[2]).parse::<SocketAddr>() {
+                if !self.peer_matches(parts[1]) {
+                    self.data = DataMode::None;
+                    write_line(writer, "501 EPRT address must match control connection.")?;
+                    return Ok(());
+                }
                 self.data = DataMode::Active(addr);
                 write_line(writer, "200 EPRT command successful.")?;
                 return Ok(());
@@ -449,8 +474,19 @@ impl Session {
                 let deadline = Instant::now() + Duration::from_secs(15);
                 loop {
                     match listener.accept() {
-                        Ok((stream, _)) => {
+                        Ok((stream, addr)) => {
+                            if !self.peer_matches(&addr.ip().to_string()) {
+                                drop(stream);
+                                if Instant::now() > deadline {
+                                    return None;
+                                }
+                                continue;
+                            }
                             let _ = stream.set_nonblocking(false);
+                            let _ = stream
+                                .set_read_timeout(Some(Duration::from_secs(60)));
+                            let _ = stream
+                                .set_write_timeout(Some(Duration::from_secs(60)));
                             return Some(stream);
                         }
                         Err(ref e) if e.kind() == std::io::ErrorKind::WouldBlock => {
@@ -464,7 +500,10 @@ impl Session {
                 }
             }
             DataMode::Active(addr) => {
-                TcpStream::connect_timeout(&addr, Duration::from_secs(15)).ok()
+                let stream = TcpStream::connect_timeout(&addr, Duration::from_secs(15)).ok()?;
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(60)));
+                let _ = stream.set_write_timeout(Some(Duration::from_secs(60)));
+                Some(stream)
             }
             DataMode::None => None,
         }
