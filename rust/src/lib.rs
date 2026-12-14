@@ -876,8 +876,35 @@ fn download_to_cache(uri: &str, job_id: u64) -> Result<serde_json::Value, String
     use std::io::Write;
     file.write_all(&data)
         .map_err(|e| format!("写入缓存失败：{e}"))?;
+    drop(file);
+    prune_download_cache(&cache);
     let path = Path::new(&dest).to_string_lossy().into_owned();
     Ok(serde_json::json!({ "path": path, "name": name }))
+}
+
+/// 限制下载缓存数量，避免长期查看远程文件导致缓存无限膨胀。
+fn prune_download_cache(cache: &Path) {
+    const MAX_FILES: usize = 100;
+    let Ok(reader) = std::fs::read_dir(cache) else {
+        return;
+    };
+    let mut files: Vec<(std::time::SystemTime, PathBuf)> = Vec::new();
+    for item in reader.flatten() {
+        let Ok(meta) = item.metadata() else {
+            continue;
+        };
+        if !meta.is_file() {
+            continue;
+        }
+        files.push((meta.modified().unwrap_or(std::time::UNIX_EPOCH), item.path()));
+    }
+    if files.len() <= MAX_FILES {
+        return;
+    }
+    files.sort_by(|a, b| b.0.cmp(&a.0));
+    for (_, path) in files.into_iter().skip(MAX_FILES) {
+        let _ = std::fs::remove_file(path);
+    }
 }
 
 // ---------------------------------------------------------------------------

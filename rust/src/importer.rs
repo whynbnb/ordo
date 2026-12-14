@@ -20,7 +20,7 @@ pub fn import_fd(fd: i32, dest_dir: &str, name: &str) -> Result<FileEntry, Strin
     // 尽早接管 fd 的所有权：无论后续校验或写入是否失败，File 析构都会关闭它。
     let mut source = unsafe { std::fs::File::from_raw_fd(fd) };
     let safe = sanitize(name);
-    if crate::remote::is_remote(dest_dir) {
+    if crate::remote::is_remote(dest_dir) || crate::privileged::should_route(dest_dir) {
         return import_fd_remote(source, dest_dir, &safe);
     }
     let dir = Path::new(dest_dir);
