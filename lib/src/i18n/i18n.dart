@@ -720,6 +720,8 @@ const Map<String, String> enErrorMessages = {
   '远程路径不支持隐私空间': 'The vault is not supported for remote paths',
   '目标不能位于源目录内部':
       'Destination cannot be inside the source folder',
+  '受保护目录暂不支持压缩包操作':
+      'Archive operations are not supported in protected folders yet',
   '压缩包包含不安全的路径': 'Archive contains an unsafe path',
   '压缩包包含不支持的条目类型': 'Archive contains an unsupported entry type',
   '解压路径包含符号链接': 'Extraction path contains a symlink',

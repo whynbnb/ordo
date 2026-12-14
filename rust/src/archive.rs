@@ -73,6 +73,13 @@ pub fn create(
     if sources.is_empty() {
         return Err("没有要压缩的内容".into());
     }
+    if crate::privileged::should_route(dest)
+        || sources
+            .iter()
+            .any(|source| crate::privileged::should_route(source))
+    {
+        return Err("受保护目录暂不支持压缩包操作".into());
+    }
     if let Some(job) = job {
         let total: u64 = sources.iter().map(|path| crate::api::path_size(path)).sum();
         job.set_total(total);
@@ -428,6 +435,11 @@ pub fn extract(
     only: Option<&str>,
     job: Option<&Job>,
 ) -> Result<(), String> {
+    if crate::privileged::should_route(archive_path)
+        || crate::privileged::should_route(dest_dir)
+    {
+        return Err("受保护目录暂不支持压缩包操作".into());
+    }
     let dest = PathBuf::from(dest_dir);
     std::fs::create_dir_all(&dest).map_err(|e| format!("创建目录失败：{e}"))?;
     match detect(archive_path)? {
@@ -568,6 +580,9 @@ fn extract_tar<R: Read>(
 
 /// 列出归档内容。
 pub fn list(archive_path: &str) -> Result<Vec<ArchiveEntry>, String> {
+    if crate::privileged::should_route(archive_path) {
+        return Err("受保护目录暂不支持压缩包操作".into());
+    }
     match detect(archive_path)? {
         Format::Zip => list_zip(archive_path),
         Format::Tar => {
