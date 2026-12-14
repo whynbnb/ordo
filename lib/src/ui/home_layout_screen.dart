@@ -27,24 +27,33 @@ class _HomeLayoutScreenState extends State<HomeLayoutScreen> {
   late Set<String> _visibleTools;
   late List<String> _quickOrder;
   late Set<String> _visibleQuick;
+  bool _ready = false;
 
   @override
   void initState() {
     super.initState();
+    _init();
+  }
+
+  Future<void> _init() async {
+    await _store.loadIfNeeded();
+    if (!mounted) return;
     final allTools = [for (final tool in homeTools) tool.id];
     final visibleTools = _store.tools;
-    _toolOrder = [
-      ...visibleTools,
-      ...allTools.where((id) => !visibleTools.contains(id)),
-    ];
-    _visibleTools = visibleTools.toSet();
-
     final visibleQuick = _store.quick;
-    _quickOrder = [
-      ...visibleQuick,
-      ...homeQuickCandidates.where((id) => !visibleQuick.contains(id)),
-    ];
-    _visibleQuick = visibleQuick.toSet();
+    setState(() {
+      _toolOrder = [
+        ...visibleTools,
+        ...allTools.where((id) => !visibleTools.contains(id)),
+      ];
+      _visibleTools = visibleTools.toSet();
+      _quickOrder = [
+        ...visibleQuick,
+        ...homeQuickCandidates.where((id) => !visibleQuick.contains(id)),
+      ];
+      _visibleQuick = visibleQuick.toSet();
+      _ready = true;
+    });
   }
 
   void _saveTools() {
@@ -89,16 +98,18 @@ class _HomeLayoutScreenState extends State<HomeLayoutScreen> {
           ),
         ],
       ),
-      body: ListView(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-        children: [
-          _header(tr('工具')),
-          for (var i = 0; i < _toolOrder.length; i++) _toolRow(i),
-          const SizedBox(height: 24),
-          _header(tr('常用目录')),
-          for (var i = 0; i < _quickOrder.length; i++) _quickRow(i),
-        ],
-      ),
+      body: !_ready
+          ? const Center(child: CircularProgressIndicator())
+          : ListView(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              children: [
+                _header(tr('工具')),
+                for (var i = 0; i < _toolOrder.length; i++) _toolRow(i),
+                const SizedBox(height: 24),
+                _header(tr('常用目录')),
+                for (var i = 0; i < _quickOrder.length; i++) _quickRow(i),
+              ],
+            ),
     );
   }
 

@@ -43,12 +43,17 @@ class HomeLayoutStore extends ChangeNotifier {
   List<String> _tools = [for (final tool in homeTools) tool.id];
   List<String> _quick = List.of(homeQuickCandidates);
   bool _loaded = false;
+  Future<void>? _loading;
 
   List<String> get tools => _tools;
   List<String> get quick => _quick;
 
-  Future<void> loadIfNeeded() async {
-    if (_loaded) return;
+  Future<void> loadIfNeeded() {
+    if (_loaded) return Future.value();
+    return _loading ??= _load();
+  }
+
+  Future<void> _load() async {
     await PrefsStore.instance.loadIfNeeded();
     _tools = _decode(PrefsStore.instance.value('home_tools'), _defaultTools());
     _quick = _decode(

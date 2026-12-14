@@ -109,11 +109,18 @@ class PrefsStore extends ChangeNotifier {
 
   /// 写入 / 删除任意偏好字符串。
   Future<void> setValue(String key, String? value) async {
+    try {
+      if (value == null) {
+        await OrdoService.instance.prefRemove(key);
+      } else {
+        await OrdoService.instance.prefSet(key, value);
+      }
+    } catch (_) {
+      // 配置目录暂不可用时仍保持内存状态，避免界面操作产生未捕获异常。
+    }
     if (value == null) {
-      await OrdoService.instance.prefRemove(key);
       _values = {..._values}..remove(key);
     } else {
-      await OrdoService.instance.prefSet(key, value);
       _values = {..._values, key: value};
     }
     notifyListeners();
