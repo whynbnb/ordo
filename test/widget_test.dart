@@ -58,4 +58,15 @@ void main() {
       expect(crumbs.last, ('a', '/storage/emulated/0/a'));
     });
   });
+
+  group('remote paths', () {
+    test('recognizes every supported remote scheme', () {
+      expect(isRemotePath('webdav://id/a'), isTrue);
+      expect(isRemotePath('ftp://id/a'), isTrue);
+      expect(isRemotePath('sftp://id/a'), isTrue);
+      expect(isRemotePath('smb://id/share/a'), isTrue);
+      expect(isRemotePath('/storage/emulated/0/a'), isFalse);
+      expect(isRemotePath('content://media/1'), isFalse);
+    });
+  });
 }

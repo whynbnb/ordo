@@ -63,8 +63,13 @@ List<(String, String)> breadcrumbs(String path) {
   return result;
 }
 
-/// 是否为远程 URI（WebDAV / FTP / SMB）。
-bool isRemotePath(String path) =>
-    path.startsWith('webdav://') ||
-    path.startsWith('ftp://') ||
-    path.startsWith('smb://');
+/// 远程位置支持的协议，需与 Rust 侧 `remote::parse` 保持一致。
+const remoteSchemes = ['webdav', 'ftp', 'sftp', 'smb'];
+
+/// 是否为远程 URI（WebDAV / FTP / SFTP / SMB）。
+bool isRemotePath(String path) {
+  for (final scheme in remoteSchemes) {
+    if (path.startsWith('$scheme://')) return true;
+  }
+  return false;
+}
