@@ -30,6 +30,7 @@ class _DirectoryPickerState extends State<_DirectoryPicker> {
   List<FileEntry> _dirs = const [];
   bool _loading = true;
   String? _error;
+  int _requestId = 0;
 
   @override
   void initState() {
@@ -39,22 +40,29 @@ class _DirectoryPickerState extends State<_DirectoryPicker> {
   }
 
   Future<void> _load() async {
+    final requestId = ++_requestId;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final entries = await _service.listDir(_path);
-      if (!mounted) return;
+      if (!mounted || requestId != _requestId) return;
       setState(() {
         _dirs = entries.where((e) => e.isDir).toList();
         _loading = false;
       });
     } on OrdoException catch (error) {
-      if (!mounted) return;
+      if (!mounted || requestId != _requestId) return;
       setState(() {
         _loading = false;
         _error = '$error';
+      });
+    } catch (error) {
+      if (!mounted || requestId != _requestId) return;
+      setState(() {
+        _loading = false;
+        _error = tr('加载失败：{e}', {'e': error});
       });
     }
   }

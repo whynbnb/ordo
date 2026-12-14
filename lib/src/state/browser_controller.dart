@@ -21,6 +21,8 @@ class BrowserController extends ChangeNotifier {
   List<FileEntry>? _visibleCache;
   bool _loading = false;
   String? _error;
+  bool _disposed = false;
+  int _loadGeneration = 0;
   final Set<String> _selected = {};
 
   String get path => _path;
@@ -33,9 +35,13 @@ class BrowserController extends ChangeNotifier {
   SortField get sortField => _settings.sortField;
   bool get sortAscending => _settings.sortAscending;
 
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
   void _onSettingsChanged() {
     _visibleCache = null;
-    notifyListeners();
+    _notify();
   }
 
   List<FileEntry> get entries {
@@ -58,29 +64,38 @@ class BrowserController extends ChangeNotifier {
   }
 
   Future<void> load() async {
+    if (_disposed) return;
+    final generation = ++_loadGeneration;
+    final requestedPath = _path;
     _loading = true;
     _error = null;
-    notifyListeners();
+    _notify();
     try {
-      final result = await _service.listDir(_path);
+      final result = await _service.listDir(requestedPath);
+      if (_disposed || generation != _loadGeneration) return;
       _allEntries = result;
       _visibleCache = null;
       _selected.removeWhere((p) => !result.any((e) => e.path == p));
     } on OrdoException catch (e) {
-      _error = e.message;
+      if (_disposed || generation != _loadGeneration) return;
+      _error = trError(e.message);
       _allEntries = const [];
       _visibleCache = null;
     } catch (e) {
+      if (_disposed || generation != _loadGeneration) return;
       _error = tr('加载失败：{e}', {'e': e});
       _allEntries = const [];
       _visibleCache = null;
     } finally {
-      _loading = false;
-      notifyListeners();
+      if (!_disposed && generation == _loadGeneration) {
+        _loading = false;
+        notifyListeners();
+      }
     }
   }
 
   Future<void> navigateTo(String newPath) async {
+    if (_disposed) return;
     _path = newPath;
     _selected.clear();
     await load();
@@ -92,7 +107,7 @@ class BrowserController extends ChangeNotifier {
     if (!_selected.remove(entryPath)) {
       _selected.add(entryPath);
     }
-    notifyListeners();
+    _notify();
   }
 
   bool isSelected(String entryPath) => _selected.contains(entryPath);
@@ -101,7 +116,7 @@ class BrowserController extends ChangeNotifier {
     _selected
       ..clear()
       ..addAll(entries.map((e) => e.path));
-    notifyListeners();
+    _notify();
   }
 
   /// 反选当前可见条目。
@@ -113,7 +128,7 @@ class BrowserController extends ChangeNotifier {
     _selected
       ..clear()
       ..addAll(next);
-    notifyListeners();
+    _notify();
   }
 
   /// 按条件选择（清空后选中所有满足条件的可见条目）。
@@ -121,13 +136,13 @@ class BrowserController extends ChangeNotifier {
     _selected
       ..clear()
       ..addAll(entries.where(test).map((e) => e.path));
-    notifyListeners();
+    _notify();
   }
 
   void clearSelection() {
     if (_selected.isEmpty) return;
     _selected.clear();
-    notifyListeners();
+    _notify();
   }
 
   void setSortField(SortField field) {
@@ -143,6 +158,7 @@ class BrowserController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _settings.removeListener(_onSettingsChanged);
     super.dispose();
   }

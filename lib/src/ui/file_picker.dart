@@ -28,6 +28,7 @@ class _FilePickerState extends State<_FilePicker> {
   List<FileEntry> _entries = const [];
   bool _loading = true;
   String? _error;
+  int _requestId = 0;
 
   @override
   void initState() {
@@ -37,13 +38,14 @@ class _FilePickerState extends State<_FilePicker> {
   }
 
   Future<void> _load() async {
+    final requestId = ++_requestId;
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
       final entries = await _service.listDir(_path);
-      if (!mounted) return;
+      if (!mounted || requestId != _requestId) return;
       entries.sort((a, b) {
         if (a.isDir != b.isDir) return a.isDir ? -1 : 1;
         return a.name.toLowerCase().compareTo(b.name.toLowerCase());
@@ -53,10 +55,16 @@ class _FilePickerState extends State<_FilePicker> {
         _loading = false;
       });
     } on OrdoException catch (error) {
-      if (!mounted) return;
+      if (!mounted || requestId != _requestId) return;
       setState(() {
         _loading = false;
         _error = '$error';
+      });
+    } catch (error) {
+      if (!mounted || requestId != _requestId) return;
+      setState(() {
+        _loading = false;
+        _error = tr('加载失败：{e}', {'e': error});
       });
     }
   }
