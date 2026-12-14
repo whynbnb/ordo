@@ -31,6 +31,16 @@ fn index_file() -> Option<PathBuf> {
     root().map(|dir| dir.join("index.json"))
 }
 
+/// 回收站条目 ID 必须是单个路径组件，禁止目录穿越。
+fn valid_id(id: &str) -> bool {
+    !id.is_empty()
+        && id != "."
+        && id != ".."
+        && !id.contains('/')
+        && !id.contains('\\')
+        && !id.contains('\0')
+}
+
 fn read_index() -> Vec<TrashEntry> {
     let Some(file) = index_file() else {
         return Vec::new();
@@ -136,7 +146,10 @@ pub fn restore(ids: &[String]) -> Value {
     let mut index = read_index();
 
     for id in ids {
-        let Some(position) = index.iter().position(|entry| &entry.id == id) else {
+        let Some(position) = index
+            .iter()
+            .position(|entry| &entry.id == id && valid_id(&entry.id))
+        else {
             errors.push(format!("{id}：条目不存在"));
             continue;
         };
@@ -183,12 +196,12 @@ pub fn remove(ids: &[String]) -> Value {
     };
     let mut index = read_index();
     for id in ids {
+        if !valid_id(id) || !index.iter().any(|entry| &entry.id == id) {
+            errors.push(format!("{id}：条目不存在"));
+            continue;
+        }
         let path = items.join(id);
-        let result = if path.is_dir() {
-            std::fs::remove_dir_all(&path)
-        } else {
-            std::fs::remove_file(&path)
-        };
+        let result = crate::server::fsutil::remove_path(&path);
         match result {
             Ok(_) => {
                 removed += 1;

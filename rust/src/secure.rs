@@ -81,17 +81,17 @@ pub fn secure_delete(paths: &[String], passes: u32) -> Value {
     let mut deleted = 0u64;
     let mut errors: Vec<String> = Vec::new();
     for raw in paths {
-        let path = PathBuf::from(raw);
-        if !path.exists() {
-            errors.push(format!("{raw}: 不存在"));
-            continue;
-        }
         if crate::remote::is_remote(raw) {
             errors.push(format!("{raw}: 远程路径不支持安全删除"));
             continue;
         }
+        let path = PathBuf::from(raw);
+        if std::fs::symlink_metadata(&path).is_err() {
+            errors.push(format!("{raw}: 不存在"));
+            continue;
+        }
         wipe(&path, passes, &mut errors);
-        if !path.exists() {
+        if std::fs::symlink_metadata(&path).is_err() {
             deleted += 1;
         }
     }

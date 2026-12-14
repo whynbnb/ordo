@@ -268,6 +268,104 @@ fn matches_filter(name: &str, only: Option<&str>) -> bool {
     }
 }
 
+/// 校验并规范化压缩包内的相对路径；拒绝绝对路径与 `..`。
+fn safe_relative(path: &Path) -> Result<PathBuf, String> {
+    use std::path::Component;
+    let mut out = PathBuf::new();
+    for component in path.components() {
+        match component {
+            Component::Normal(part) => out.push(part),
+            Component::CurDir => {}
+            _ => return Err("压缩包包含不安全的路径".into()),
+        }
+    }
+    if out.as_os_str().is_empty() {
+        return Err("压缩包包含不安全的路径".into());
+    }
+    Ok(out)
+}
+
+/// 在 `dest` 内安全创建目录 / 文件，拒绝经过符号链接写到目标目录之外。
+fn prepare_output(dest: &Path, relative: &Path, is_dir: bool) -> Result<PathBuf, String> {
+    let parent = relative
+        .parent()
+        .ok_or_else(|| "压缩包包含不安全的路径".to_string())?;
+    let mut current = dest.to_path_buf();
+    for component in parent.components() {
+        let std::path::Component::Normal(part) = component else {
+            return Err("压缩包包含不安全的路径".into());
+        };
+        current.push(part);
+        match std::fs::symlink_metadata(&current) {
+            Ok(meta) if meta.file_type().is_symlink() => {
+                return Err("解压路径包含符号链接".into());
+            }
+            Ok(meta) if !meta.is_dir() => {
+                return Err(format!("解压路径冲突：{}", relative.display()));
+            }
+            Ok(_) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+                std::fs::create_dir(&current).map_err(|e| format!("创建目录失败：{e}"))?;
+            }
+            Err(error) => return Err(format!("读取解压路径失败：{error}")),
+        }
+    }
+    let output = current.join(relative.file_name().unwrap_or_default());
+    match std::fs::symlink_metadata(&output) {
+        Ok(meta) if meta.file_type().is_symlink() => {
+            return Err(format!("解压路径包含符号链接：{}", relative.display()));
+        }
+        Ok(meta) if is_dir && meta.is_dir() => {}
+        Ok(_) if is_dir => {
+            return Err(format!("同名路径已存在：{}", relative.display()));
+        }
+        Ok(_) => return Err(format!("同名路径已存在：{}", relative.display())),
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => return Err(format!("读取解压路径失败：{error}")),
+    }
+    if is_dir {
+        std::fs::create_dir_all(&output).map_err(|e| format!("创建目录失败：{e}"))?;
+    }
+    Ok(output)
+}
+
+fn copy_entry<R: Read>(reader: &mut R, output: &Path, job: Option<&Job>) -> Result<(), String> {
+    let mut out = std::fs::OpenOptions::new()
+        .create_new(true)
+        .write(true)
+        .open(output)
+        .map_err(|e| {
+            if e.kind() == std::io::ErrorKind::AlreadyExists {
+                format!("同名路径已存在：{}", output.display())
+            } else {
+                format!("创建文件失败：{e}")
+            }
+        })?;
+    let mut buffer = vec![0u8; 64 * 1024];
+    loop {
+        if let Some(job) = job {
+            if job.is_cancelled() {
+                let _ = std::fs::remove_file(output);
+                return Err(cancelled());
+            }
+        }
+        let read = reader
+            .read(&mut buffer)
+            .map_err(|e| format!("读取压缩包失败：{e}"))?;
+        if read == 0 {
+            break;
+        }
+        if let Err(error) = out.write_all(&buffer[..read]) {
+            let _ = std::fs::remove_file(output);
+            return Err(format!("写入失败：{error}"));
+        }
+        if let Some(job) = job {
+            job.add(read as u64);
+        }
+    }
+    Ok(())
+}
+
 /// 解压到 `dest_dir`。`only` 为 `Some` 时只解压该条目（及其子项）。
 pub fn extract(
     archive_path: &str,
@@ -282,11 +380,11 @@ pub fn extract(
         Format::Zip => extract_zip(archive_path, &dest, password, only, job),
         Format::Tar => {
             let file = File::open(archive_path).map_err(|e| format!("打开压缩包失败：{e}"))?;
-            extract_tar(file, &dest, only)
+            extract_tar(file, &dest, only, job)
         }
         Format::TarGz => {
             let file = File::open(archive_path).map_err(|e| format!("打开压缩包失败：{e}"))?;
-            extract_tar(GzDecoder::new(file), &dest, only)
+            extract_tar(GzDecoder::new(file), &dest, only, job)
         }
     }
 }
@@ -355,47 +453,57 @@ fn extract_zip(
                 });
             }
         };
-        let Some(relative) = entry.enclosed_name() else {
-            continue;
-        };
-        let output = dest.join(relative);
-        if entry.is_dir() {
-            std::fs::create_dir_all(&output).map_err(|e| format!("创建目录失败：{e}"))?;
-        } else {
-            if let Some(parent) = output.parent() {
-                std::fs::create_dir_all(parent).map_err(|e| format!("创建目录失败：{e}"))?;
-            }
-            let mut out = File::create(&output).map_err(|e| format!("创建文件失败：{e}"))?;
-            std::io::copy(&mut entry, &mut out).map_err(|e| format!("写入失败：{e}"))?;
-            if let Some(job) = job {
-                job.add(entry.size());
-            }
+        let raw_name = entry.enclosed_name().ok_or_else(|| {
+            format!("压缩包包含不安全的路径：{name}")
+        })?;
+        let relative = safe_relative(&raw_name)?;
+        let is_dir = entry.is_dir();
+        let output = prepare_output(dest, &relative, is_dir)?;
+        if !is_dir {
+            copy_entry(&mut entry, &output, job)?;
         }
     }
     Ok(())
 }
 
-fn extract_tar<R: Read>(reader: R, dest: &Path, only: Option<&str>) -> Result<(), String> {
+fn extract_tar<R: Read>(
+    reader: R,
+    dest: &Path,
+    only: Option<&str>,
+    job: Option<&Job>,
+) -> Result<(), String> {
     let mut archive = TarArchive::new(reader);
     archive.set_preserve_permissions(false);
-    archive.set_overwrite(true);
     let entries = archive
         .entries()
         .map_err(|e| format!("读取压缩包失败：{e}"))?;
     for entry in entries {
+        if let Some(job) = job {
+            if job.is_cancelled() {
+                return Err(cancelled());
+            }
+        }
         let mut entry = entry.map_err(|e| format!("读取压缩包失败：{e}"))?;
+        let path = entry
+            .path()
+            .map_err(|e| format!("压缩包包含不安全的路径：{e}"))?;
+        let path_str = path.to_string_lossy().into_owned();
         if let Some(target) = only {
-            let path = entry
-                .path()
-                .map(|p| p.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            if !matches_filter(&path, Some(target)) {
+            if !matches_filter(&path_str, Some(target)) {
                 continue;
             }
         }
-        entry
-            .unpack_in(dest)
-            .map_err(|e| format!("解压失败：{e}"))?;
+        let entry_type = entry.header().entry_type();
+        if entry_type.is_dir() {
+            let relative = safe_relative(&path)?;
+            prepare_output(dest, &relative, true)?;
+        } else if entry_type.is_file() {
+            let relative = safe_relative(&path)?;
+            let output = prepare_output(dest, &relative, false)?;
+            copy_entry(&mut entry, &output, job)?;
+        } else {
+            return Err(format!("压缩包包含不支持的条目类型：{path_str}"));
+        }
     }
     Ok(())
 }
@@ -548,6 +656,63 @@ mod tests {
         extract(&archive, &out.to_string_lossy(), "s3cret", None, None).unwrap();
         assert_eq!(std::fs::read_to_string(out.join("b.txt")).unwrap(), "world");
 
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn extract_refuses_overwrite_and_symlink_escape() {
+        let dir = temp("safety");
+        seed(&dir);
+        let archive = dir.join("out.zip").to_string_lossy().into_owned();
+        create(&sources(&dir), &archive, "", None).unwrap();
+
+        // 不覆盖已有同名文件。
+        let out = dir.join("existing");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::write(out.join("b.txt"), b"keep").unwrap();
+        let error = extract(&archive, &out.to_string_lossy(), "", None, None).unwrap_err();
+        assert!(error.contains("同名路径已存在"));
+        assert_eq!(std::fs::read_to_string(out.join("b.txt")).unwrap(), "keep");
+
+        // 不跟随目标目录内的符号链接写到外面。
+        let out = dir.join("escape");
+        let outside = dir.join("outside");
+        std::fs::create_dir_all(&out).unwrap();
+        std::fs::create_dir_all(&outside).unwrap();
+        #[cfg(unix)]
+        std::os::unix::fs::symlink(&outside, out.join("folder")).unwrap();
+        #[cfg(unix)]
+        {
+            let error = extract(&archive, &out.to_string_lossy(), "", None, None).unwrap_err();
+            assert!(error.contains("符号链接"));
+            assert!(!outside.join("a.txt").exists());
+        }
+
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn tar_rejects_symlink_entries() {
+        let dir = temp("tarlink");
+        let archive = dir.join("link.tar");
+        {
+            let file = File::create(&archive).unwrap();
+            let mut builder = TarBuilder::new(file);
+            let mut header = tar::Header::new_gnu();
+            header.set_entry_type(tar::EntryType::Symlink);
+            header.set_size(0);
+            header.set_mode(0o777);
+            header.set_cksum();
+            builder
+                .append_link(&mut header, "link.txt", "/etc/passwd")
+                .unwrap();
+            builder.finish().unwrap();
+        }
+        let out = dir.join("out");
+        let error = extract(&archive.to_string_lossy(), &out.to_string_lossy(), "", None, None)
+            .unwrap_err();
+        assert!(error.contains("不支持的条目类型"));
+        assert!(!out.join("link.txt").exists());
         let _ = std::fs::remove_dir_all(&dir);
     }
 

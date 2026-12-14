@@ -11,6 +11,16 @@ fn vault_dir() -> Result<PathBuf, String> {
     Ok(dir)
 }
 
+/// 隐私空间条目名必须是单个路径组件，禁止目录穿越。
+fn valid_name(name: &str) -> bool {
+    !name.is_empty()
+        && name != "."
+        && name != ".."
+        && !name.contains('/')
+        && !name.contains('\\')
+        && !name.contains('\0')
+}
+
 fn unique_name(dir: &Path, base: &str) -> String {
     let mut candidate = base.to_string();
     let mut index = 1;
@@ -107,6 +117,10 @@ pub fn restore(names: &[String], dest: &str) -> Value {
     let mut restored = 0u64;
     let mut errors: Vec<String> = Vec::new();
     for name in names {
+        if !valid_name(name) {
+            errors.push(format!("{name}: 名称无效"));
+            continue;
+        }
         let source = dir.join(name);
         if std::fs::symlink_metadata(&source).is_err() {
             errors.push(format!("{name}: 不存在"));
@@ -130,16 +144,44 @@ pub fn delete(names: &[String]) -> Value {
     let Ok(dir) = vault_dir() else {
         return json!({ "deleted": 0, "errors": ["配置目录不可用"] });
     };
+    let mut invalid: Vec<String> = Vec::new();
     let paths: Vec<String> = names
         .iter()
+        .filter(|name| {
+            if valid_name(name) {
+                true
+            } else {
+                invalid.push(format!("{name}: 名称无效"));
+                false
+            }
+        })
         .map(|name| dir.join(name).to_string_lossy().into_owned())
         .collect();
-    crate::secure::secure_delete(&paths, 1)
+    let mut result = crate::secure::secure_delete(&paths, 1);
+    if !invalid.is_empty() {
+        if let Some(errors) = result["errors"].as_array_mut() {
+            errors.extend(invalid.into_iter().map(Value::String));
+        }
+    }
+    result
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_invalid_entry_names() {
+        assert!(valid_name("secret.txt"));
+        assert!(!valid_name(""));
+        assert!(!valid_name(".."));
+        assert!(!valid_name("../secret.txt"));
+        assert!(!valid_name("/etc/passwd"));
+        assert!(!valid_name("a/b"));
+        let result = delete(&["../ordo_vault_escape".into()]);
+        assert_eq!(result["deleted"], 0);
+        assert!(!result["errors"].as_array().unwrap().is_empty());
+    }
 
     #[test]
     fn move_list_restore_delete() {
