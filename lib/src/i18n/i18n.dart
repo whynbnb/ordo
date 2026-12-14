@@ -110,6 +110,7 @@ const Map<String, String> enTranslations = {
   '内部存储': 'Internal storage',
   '分享': 'Share',
   '分享失败': 'Share failed',
+  '分享失败：{error}': 'Share failed: {error}',
   '分析存储占用': 'Analyze storage usage',
   '分类占用': 'Usage by category',
   '分类占用、大文件与重复文件': 'Categories, largest and duplicate files',

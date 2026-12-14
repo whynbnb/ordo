@@ -379,11 +379,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
       case 'media':
         await showMediaInfoDialog(context, entry);
       case 'share':
-        final ok = await PlatformService.shareFile(
-          entry.path,
-          mime: mimeOfExtension(entry.extension),
-        );
-        if (!ok) _snack(tr('分享失败'));
+        await shareEntry(context, entry);
       case 'rename':
         await _rename();
       case 'delete':

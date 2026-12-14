@@ -76,6 +76,35 @@ Future<void> openWithDefault(BuildContext context, FileEntry entry) async {
   }
 }
 
+/// 分享文件；远程文件先下载到缓存再交给系统分享。
+Future<void> shareEntry(BuildContext context, FileEntry entry) async {
+  if (entry.isDir) {
+    if (context.mounted) _snack(context, tr('暂不支持分享文件夹'));
+    return;
+  }
+  var path = entry.path;
+  if (isRemotePath(path)) {
+    try {
+      final cached = await runWithJobProgress(
+        context,
+        tr('正在下载「{name}」', {'name': entry.name}),
+        (jobId) => OrdoService.instance.downloadToCache(path, jobId: jobId),
+      );
+      path = cached.path;
+    } catch (error) {
+      if (!_isCancelled(error) && context.mounted) {
+        _snack(context, tr('分享失败：{error}', {'error': error}));
+      }
+      return;
+    }
+  }
+  final ok = await PlatformService.shareFile(
+    path,
+    mime: mimeOfExtension(entry.extension),
+  );
+  if (!ok && context.mounted) _snack(context, tr('分享失败'));
+}
+
 void _snack(BuildContext context, String message) {
   showOrdoSnack(context, message);
 }

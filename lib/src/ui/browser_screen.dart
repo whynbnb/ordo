@@ -1147,15 +1147,7 @@ class _BrowserScreenState extends State<BrowserScreen>
   }
 
   Future<void> _share(FileEntry entry) async {
-    if (entry.isDir) {
-      _snack(tr('暂不支持分享文件夹'));
-      return;
-    }
-    final ok = await PlatformService.shareFile(
-      entry.path,
-      mime: mimeOfExtension(entry.extension),
-    );
-    if (!ok) _snack(tr('分享失败'));
+    await shareEntry(context, entry);
   }
 
   void _copyPath(List<String> paths) {
