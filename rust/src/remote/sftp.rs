@@ -49,28 +49,34 @@ impl SftpRemote {
         let password = profile.password.clone();
 
         let session = handle.block_on(async move {
-            let config = Arc::new(client::Config::default());
-            let mut ssh = client::connect(config, address.as_str(), SshHandler)
-                .await
-                .map_err(|e| format!("SFTP 连接失败：{e}"))?;
-            let ok = ssh
-                .authenticate_password(username, password)
-                .await
-                .map_err(|e| format!("SFTP 认证失败：{e}"))?;
-            if !ok {
-                return Err("SFTP 认证被拒绝".to_string());
+            let connect = async move {
+                let config = Arc::new(client::Config::default());
+                let mut ssh = client::connect(config, address.as_str(), SshHandler)
+                    .await
+                    .map_err(|e| format!("SFTP 连接失败：{e}"))?;
+                let ok = ssh
+                    .authenticate_password(username, password)
+                    .await
+                    .map_err(|e| format!("SFTP 认证失败：{e}"))?;
+                if !ok {
+                    return Err("SFTP 认证被拒绝".to_string());
+                }
+                let channel = ssh
+                    .channel_open_session()
+                    .await
+                    .map_err(|e| format!("打开会话失败：{e}"))?;
+                channel
+                    .request_subsystem(true, "sftp")
+                    .await
+                    .map_err(|e| format!("请求 SFTP 子系统失败：{e}"))?;
+                SftpSession::new(channel.into_stream())
+                    .await
+                    .map_err(|e| format!("初始化 SFTP 失败：{e}"))
+            };
+            match tokio::time::timeout(std::time::Duration::from_secs(20), connect).await {
+                Ok(result) => result,
+                Err(_) => Err("SFTP 连接超时".to_string()),
             }
-            let channel = ssh
-                .channel_open_session()
-                .await
-                .map_err(|e| format!("打开会话失败：{e}"))?;
-            channel
-                .request_subsystem(true, "sftp")
-                .await
-                .map_err(|e| format!("请求 SFTP 子系统失败：{e}"))?;
-            SftpSession::new(channel.into_stream())
-                .await
-                .map_err(|e| format!("初始化 SFTP 失败：{e}"))
         })?;
 
         Ok(SftpRemote {

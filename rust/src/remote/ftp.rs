@@ -11,9 +11,20 @@ pub struct FtpRemote {
 
 impl FtpRemote {
     pub fn connect(profile: &ProfileSpec) -> Result<Self, String> {
+        use std::net::ToSocketAddrs;
+        use std::time::Duration;
         let port = if profile.port == 0 { 21 } else { profile.port };
         let address = format!("{}:{}", profile.host, port);
-        let mut stream = FtpStream::connect(&address).map_err(|e| format!("FTP 连接失败：{e}"))?;
+        let addr = address
+            .to_socket_addrs()
+            .map_err(|e| format!("FTP 连接失败：{e}"))?
+            .next()
+            .ok_or_else(|| "FTP 连接失败：无法解析地址".to_string())?;
+        let mut stream = FtpStream::connect_timeout(addr, Duration::from_secs(15))
+            .map_err(|e| format!("FTP 连接失败：{e}"))?;
+        let _ = stream
+            .get_ref()
+            .set_read_timeout(Some(Duration::from_secs(60)));
         let user = if profile.username.is_empty() {
             "anonymous"
         } else {
@@ -28,7 +39,9 @@ impl FtpRemote {
             .login(user, password)
             .map_err(|e| format!("FTP 登录失败：{e}"))?;
         stream.set_mode(Mode::Passive);
-        let _ = stream.transfer_type(FileType::Binary);
+        stream
+            .transfer_type(FileType::Binary)
+            .map_err(|e| format!("FTP 设置传输模式失败：{e}"))?;
         Ok(FtpRemote {
             stream,
             base: normalize_base(&profile.base_path),
@@ -38,7 +51,11 @@ impl FtpRemote {
     fn full(&self, inner: &str) -> String {
         let base = self.base.trim_end_matches('/');
         if inner == "/" || inner.is_empty() {
-            base.to_string()
+            if base.is_empty() {
+                "/".to_string()
+            } else {
+                base.to_string()
+            }
         } else {
             format!("{base}/{}", inner.trim_start_matches('/'))
         }
@@ -189,23 +206,25 @@ fn parse_mlsd(line: &str) -> Option<RemoteEntry> {
     let space = line.find(' ')?;
     let facts = &line[..space];
     let name = line[space + 1..].trim_end();
-    if name.is_empty() {
+    if name.is_empty() || name == "." || name == ".." {
         return None;
     }
     let mut is_dir = false;
     let mut size = 0u64;
     let mut modified = 0i64;
     for fact in facts.split(';') {
-        if let Some(value) = fact.strip_prefix("type=") {
-            match value {
+        let Some((key, value)) = fact.split_once('=') else {
+            continue;
+        };
+        match key.trim().to_ascii_lowercase().as_str() {
+            "type" => match value.trim().to_ascii_lowercase().as_str() {
                 "dir" => is_dir = true,
                 "cdir" | "pdir" => return None,
                 _ => {}
-            }
-        } else if let Some(value) = fact.strip_prefix("size=") {
-            size = value.parse().unwrap_or(0);
-        } else if let Some(value) = fact.strip_prefix("modify=") {
-            modified = parse_ftp_time(value);
+            },
+            "size" => size = value.trim().parse().unwrap_or(0),
+            "modify" => modified = parse_ftp_time(value.trim()),
+            _ => {}
         }
     }
     Some(RemoteEntry {

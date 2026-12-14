@@ -41,7 +41,7 @@ impl WebdavRemote {
     pub fn connect(profile: &ProfileSpec) -> Result<Self, String> {
         let client = reqwest::blocking::Client::builder()
             .danger_accept_invalid_certs(profile.insecure_tls)
-            .timeout(Duration::from_secs(30))
+            .connect_timeout(Duration::from_secs(15))
             .build()
             .map_err(|e| format!("初始化 HTTP 客户端失败：{e}"))?;
         Ok(WebdavRemote {
@@ -76,6 +76,7 @@ impl WebdavRemote {
         let url = self.url(inner);
         let response = self
             .request("PROPFIND", &url)
+            .timeout(Duration::from_secs(30))
             .header("Depth", depth.to_string())
             .header("Content-Type", "application/xml; charset=utf-8")
             .body(PROPFIND_BODY)
@@ -95,6 +96,7 @@ impl RemoteFs for WebdavRemote {
         let url = self.url("/");
         let response = self
             .request("PROPFIND", &url)
+            .timeout(Duration::from_secs(30))
             .header("Depth", "0")
             .header("Content-Type", "application/xml; charset=utf-8")
             .body(PROPFIND_BODY)
@@ -273,7 +275,7 @@ fn build_base(profile: &ProfileSpec) -> String {
         }
     };
     let base = normalize_base(&profile.base_path);
-    format!("{authority}{base}")
+    format!("{authority}{}", encode_path(&base))
 }
 
 fn encode_path(inner: &str) -> String {
@@ -293,7 +295,10 @@ fn path_of_href(href: &str) -> String {
 }
 
 fn path_of_url(url: &str) -> String {
-    strip_authority(url).trim_end_matches('/').to_string()
+    let raw = strip_authority(url);
+    percent_encoding::percent_decode_str(raw.trim_end_matches('/'))
+        .decode_utf8_lossy()
+        .to_string()
 }
 
 fn strip_authority(value: &str) -> String {

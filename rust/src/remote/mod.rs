@@ -400,8 +400,26 @@ pub fn rename(id: &str, from: &str, to: &str) -> Result<(), String> {
     recv(rx)
 }
 
-fn recv<T>(rx: Receiver<T>) -> T {
-    rx.recv().unwrap_or_else(|_| panic!("网络工作线程已退出"))
+fn recv<T>(rx: Receiver<Result<T, String>>) -> Result<T, String> {
+    rx.recv()
+        .unwrap_or_else(|_| Err("网络工作线程已退出".into()))
+}
+
+fn is_connection_error(message: &str) -> bool {
+    let lower = message.to_ascii_lowercase();
+    [
+        "连接失败",
+        "connection",
+        "broken pipe",
+        "connection reset",
+        "timed out",
+        "超时",
+        "已断开",
+        "连接已关闭",
+        "not connected",
+    ]
+    .iter()
+    .any(|needle| lower.contains(needle))
 }
 
 fn new_id() -> String {
@@ -519,9 +537,11 @@ impl WorkerState {
             let session = self.sessions.get_mut(id).expect("session just inserted");
             f(session)
         };
-        if result.is_err() {
-            // 连接可能已失效，下次访问时重连。
-            self.sessions.remove(id);
+        if let Err(error) = &result {
+            // 只有连接层错误才丢弃会话；普通「未找到」/权限错误保留连接。
+            if is_connection_error(error) {
+                self.sessions.remove(id);
+            }
         }
         result
     }

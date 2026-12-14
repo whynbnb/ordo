@@ -3,7 +3,8 @@ use crate::jobs::Job;
 use smb2::{ClientConfig, SmbClient, Tree};
 use std::collections::HashMap;
 use std::ops::ControlFlow;
-use std::sync::OnceLock;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 fn runtime() -> &'static tokio::runtime::Runtime {
@@ -25,6 +26,7 @@ pub struct SmbRemote {
     handle: tokio::runtime::Handle,
     client: SmbClient,
     trees: HashMap<String, Tree>,
+    reset_trees: Arc<AtomicBool>,
     share: String,
     base: String,
 }
@@ -59,10 +61,17 @@ impl SmbRemote {
                 .to_string()
         };
 
+        // 自动重连后旧 Tree 句柄全部失效，需要清空缓存并在下次访问时重新连接共享。
+        let reset_trees = Arc::new(AtomicBool::new(false));
+        let reset_flag = reset_trees.clone();
+        client.on_reconnect(Some(Arc::new(move |_| {
+            reset_flag.store(true, Ordering::Relaxed);
+        })));
         let mut remote = SmbRemote {
             handle,
             client,
             trees: HashMap::new(),
+            reset_trees,
             share,
             base,
         };
@@ -98,6 +107,9 @@ impl SmbRemote {
     }
 
     fn ensure_tree(&mut self, share: &str) -> Result<(), String> {
+        if self.reset_trees.swap(false, Ordering::Relaxed) {
+            self.trees.clear();
+        }
         if self.trees.contains_key(share) {
             return Ok(());
         }
@@ -201,9 +213,6 @@ impl RemoteFs for SmbRemote {
         let Some(share) = share else {
             return Ok(Self::directory_entry("/".into()));
         };
-        if rel.is_empty() && self.share.is_empty() {
-            return Ok(Self::directory_entry(share));
-        }
         self.ensure_tree(&share)?;
         if rel.is_empty() {
             return Ok(Self::directory_entry(share));
