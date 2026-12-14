@@ -659,6 +659,9 @@ const Map<String, String> enErrorMessages = {
   '目标不是文件夹': 'Target is not a folder',
   '路径已存在': 'Path already exists',
   'SFTP 认证被拒绝': 'SFTP authentication rejected',
+  'SFTP 连接超时': 'SFTP connection timed out',
+  'SFTP 主机密钥与之前记录不一致，已拒绝连接':
+      'SFTP host key does not match the previously recorded key; connection refused',
   '不支持的归档格式（支持 zip / tar / tar.gz）':
       'Unsupported archive format (supported: zip / tar / tar.gz)',
   '不支持该图片格式的旋转':

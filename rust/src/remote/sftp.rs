@@ -3,7 +3,9 @@ use crate::jobs::Job;
 use async_trait::async_trait;
 use russh::client::{self, Handler};
 use russh_sftp::client::SftpSession;
-use std::sync::{Arc, OnceLock};
+use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::UNIX_EPOCH;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
@@ -18,7 +20,11 @@ fn runtime() -> &'static tokio::runtime::Runtime {
     })
 }
 
-struct SshHandler;
+struct SshHandler {
+    expected: Option<String>,
+    seen: Arc<Mutex<Option<String>>>,
+    mismatch: Arc<AtomicBool>,
+}
 
 #[async_trait]
 impl Handler for SshHandler {
@@ -26,11 +32,53 @@ impl Handler for SshHandler {
 
     async fn check_server_key(
         &mut self,
-        _server_public_key: &russh::keys::key::PublicKey,
+        server_public_key: &russh::keys::key::PublicKey,
     ) -> Result<bool, Self::Error> {
-        // 暂不校验主机指纹（与其它协议一致的信任策略）。
-        Ok(true)
+        let fingerprint = server_public_key.fingerprint();
+        match &self.expected {
+            Some(expected) if expected != &fingerprint => {
+                self.mismatch.store(true, Ordering::Relaxed);
+                Ok(false)
+            }
+            Some(_) => Ok(true),
+            None => {
+                // 首次连接采用 TOFU：记录指纹，后续连接必须一致。
+                if let Ok(mut guard) = self.seen.lock() {
+                    *guard = Some(fingerprint);
+                }
+                Ok(true)
+            }
+        }
     }
+}
+
+fn known_hosts_path() -> Option<std::path::PathBuf> {
+    crate::remote::config_dir().map(|dir| dir.join("ordo_known_hosts.json"))
+}
+
+fn load_known_hosts() -> HashMap<String, String> {
+    let Some(path) = known_hosts_path() else {
+        return HashMap::new();
+    };
+    std::fs::read_to_string(path)
+        .ok()
+        .and_then(|text| serde_json::from_str::<HashMap<String, String>>(&text).ok())
+        .unwrap_or_default()
+}
+
+fn save_known_host(key: &str, fingerprint: &str) -> Result<(), String> {
+    let Some(path) = known_hosts_path() else {
+        return Ok(());
+    };
+    let mut hosts = load_known_hosts();
+    if hosts.get(key).map(|v| v.as_str()) == Some(fingerprint) {
+        return Ok(());
+    }
+    hosts.insert(key.to_string(), fingerprint.to_string());
+    let text = serde_json::to_string_pretty(&hosts)
+        .map_err(|e| format!("序列化失败：{e}"))?;
+    crate::atomic::write(&path, text.as_bytes())
+        .map_err(|e| format!("保存失败：{e}"))
 }
 
 /// SFTP 连接（基于 russh + russh-sftp，纯 Rust）。
@@ -47,13 +95,31 @@ impl SftpRemote {
         let handle = runtime().handle().clone();
         let username = profile.username.clone();
         let password = profile.password.clone();
+        let key_id = format!("{}:{}", profile.host.trim().to_lowercase(), port);
+        let expected = load_known_hosts().get(&key_id).cloned();
+        let seen = Arc::new(Mutex::new(None));
+        let mismatch = Arc::new(AtomicBool::new(false));
+        let known_first = expected.is_none();
+        let seen_connect = seen.clone();
+        let mismatch_connect = mismatch.clone();
 
         let session = handle.block_on(async move {
+            let handler = SshHandler {
+                expected,
+                seen: seen_connect,
+                mismatch: mismatch_connect.clone(),
+            };
             let connect = async move {
                 let config = Arc::new(client::Config::default());
-                let mut ssh = client::connect(config, address.as_str(), SshHandler)
-                    .await
-                    .map_err(|e| format!("SFTP 连接失败：{e}"))?;
+                let mut ssh = match client::connect(config, address.as_str(), handler).await {
+                    Ok(ssh) => ssh,
+                    Err(error) => {
+                        if mismatch_connect.load(Ordering::Relaxed) {
+                            return Err("SFTP 主机密钥与之前记录不一致，已拒绝连接".to_string());
+                        }
+                        return Err(format!("SFTP 连接失败：{error}"));
+                    }
+                };
                 let ok = ssh
                     .authenticate_password(username, password)
                     .await
@@ -74,7 +140,17 @@ impl SftpRemote {
                     .map_err(|e| format!("初始化 SFTP 失败：{e}"))
             };
             match tokio::time::timeout(std::time::Duration::from_secs(20), connect).await {
-                Ok(result) => result,
+                Ok(Ok(session)) => {
+                    if known_first {
+                        if let Ok(guard) = seen.lock() {
+                            if let Some(fingerprint) = guard.as_deref() {
+                                save_known_host(&key_id, fingerprint)?;
+                            }
+                        }
+                    }
+                    Ok(session)
+                }
+                Ok(Err(error)) => Err(error),
                 Err(_) => Err("SFTP 连接超时".to_string()),
             }
         })?;
