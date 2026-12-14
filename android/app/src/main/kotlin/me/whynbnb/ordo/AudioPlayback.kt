@@ -235,7 +235,12 @@ class AudioPlaybackService : Service() {
         val style = Notification.MediaStyle()
             .setShowActionsInCompactView(0)
         AudioPlayerHolder.sessionToken()?.let { style.setMediaSession(it) }
-        return Notification.Builder(this, CHANNEL_ID)
+        val builder = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            Notification.Builder(this, CHANNEL_ID)
+        } else {
+            Notification.Builder(this)
+        }
+        return builder
             .setSmallIcon(R.mipmap.ic_launcher)
             .setContentTitle(AudioPlayerHolder.currentTitle())
             .setContentText("安序 · 音频播放")
