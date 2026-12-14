@@ -65,6 +65,7 @@ class BrowserScreen extends StatefulWidget {
     this.onExit,
     this.initialHistory,
     this.initialIndex = 0,
+    this.isActive,
   });
 
   final String path;
@@ -82,6 +83,9 @@ class BrowserScreen extends StatefulWidget {
   /// 从会话恢复时的历史与游标。
   final List<NavStep>? initialHistory;
   final int initialIndex;
+
+  /// 多标签场景下判断当前是否可见标签，避免后台标签覆盖拖放目标。
+  final bool Function()? isActive;
 
   @override
   State<BrowserScreen> createState() => _BrowserScreenState();
@@ -182,6 +186,7 @@ class _BrowserScreenState extends State<BrowserScreen>
 
   void _updateDropTarget() {
     // 栈中可能同时存在多个浏览页，只有当前可见的那个才设置目标。
+    if (widget.isActive != null && !widget.isActive!()) return;
     final route = ModalRoute.of(context);
     if (route != null && !route.isCurrent) return;
     DropController.instance.setActive(_path, _title);

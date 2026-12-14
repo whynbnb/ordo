@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'browser_screen.dart';
+import '../state/drop_controller.dart';
 import '../state/session_store.dart';
 import '../state/view_store.dart';
 import '../i18n/i18n.dart';
@@ -77,8 +78,17 @@ class _TabbedBrowserScreenState extends State<TabbedBrowserScreen> {
       tab.controller.addListener(_onTabChanged);
     }
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _recordSession();
+      if (mounted) {
+        _recordSession();
+        _syncDropTarget();
+      }
     });
+  }
+
+  void _syncDropTarget() {
+    if (_tabs.isEmpty) return;
+    final tab = _tabs[_active.clamp(0, _tabs.length - 1).toInt()];
+    DropController.instance.setActive(tab.path, tab.title);
   }
 
   @override
@@ -127,12 +137,14 @@ class _TabbedBrowserScreenState extends State<TabbedBrowserScreen> {
       _active = _tabs.length - 1;
     });
     _recordSession();
+    _syncDropTarget();
   }
 
   void _selectTab(int index) {
     if (index == _active) return;
     setState(() => _active = index);
     _recordSession();
+    _syncDropTarget();
   }
 
   void _closeTab(int index) {
@@ -145,9 +157,11 @@ class _TabbedBrowserScreenState extends State<TabbedBrowserScreen> {
       final tab = _tabs.removeAt(index);
       tab.controller.removeListener(_onTabChanged);
       tab.controller.dispose();
+      if (index < _active) _active--;
       if (_active >= _tabs.length) _active = _tabs.length - 1;
     });
     _recordSession();
+    _syncDropTarget();
   }
 
   /// 系统返回：先弹嵌套路由，再走页内历史，最后才回到首页。
@@ -207,7 +221,11 @@ class _TabbedBrowserScreenState extends State<TabbedBrowserScreen> {
               tab.path = path;
               tab.title = title;
             });
+            if (_tabs.isNotEmpty && _tabs[_active] == tab) {
+              _syncDropTarget();
+            }
           },
+          isActive: () => _tabs.isNotEmpty && _tabs[_active] == tab,
         ),
       ),
     );
