@@ -437,11 +437,11 @@ class MainActivity : FlutterActivity() {
             volumes.add(
                 mapOf(
                     "path" to directory,
-                    "description" to volume.getDescription(this),
+                    "description" to (volume.getDescription(this) ?: ""),
                     "removable" to volume.isRemovable,
                     "primary" to volume.isPrimary,
-                    "state" to volume.state,
-                    "uuid" to volume.uuid,
+                    "state" to (volume.state ?: ""),
+                    "uuid" to (volume.uuid ?: ""),
                 )
             )
         }

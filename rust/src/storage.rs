@@ -24,16 +24,31 @@ const INTERNAL_STORAGE: &str = "/storage/emulated/0";
 pub struct StorageHint {
     #[serde(default)]
     pub path: Option<String>,
+    /// Kotlin 侧可能传入 null，使用 Option 兼容显式 null 与缺失字段。
     #[serde(default)]
-    pub description: String,
+    pub description: Option<String>,
     #[serde(default)]
     pub removable: bool,
     #[serde(default)]
     pub primary: bool,
     #[serde(default)]
-    pub state: String,
+    pub state: Option<String>,
     #[serde(default)]
-    pub uuid: String,
+    pub uuid: Option<String>,
+}
+
+impl StorageHint {
+    fn description(&self) -> &str {
+        self.description.as_deref().unwrap_or("")
+    }
+
+    fn state(&self) -> &str {
+        self.state.as_deref().unwrap_or("")
+    }
+
+    fn uuid(&self) -> &str {
+        self.uuid.as_deref().unwrap_or("")
+    }
 }
 
 static HINTS: OnceLock<Mutex<Vec<StorageHint>>> = OnceLock::new();
@@ -328,7 +343,7 @@ fn match_hint<'a>(hints: &'a [StorageHint], key: &str, path: &str) -> Option<&'a
         if hint.primary {
             return false;
         }
-        if !hint.uuid.is_empty() && hint.uuid.eq_ignore_ascii_case(key) {
+        if !hint.uuid().is_empty() && hint.uuid().eq_ignore_ascii_case(key) {
             return true;
         }
         if let Some(hint_path) = hint.path.as_deref() {
@@ -372,7 +387,7 @@ fn discover_mount_volumes(hints: &[StorageHint]) -> Vec<Volume> {
         };
         let dev_name = entries.iter().find_map(|mount| sys_block_name(&mount.dev));
         let hint = match_hint(hints, &key, &path);
-        let description = hint.map(|h| h.description.clone()).unwrap_or_default();
+        let description = hint.map(|h| h.description().to_string()).unwrap_or_default();
         let kind = classify(dev_name.as_deref(), &description);
         let name = if description.is_empty() {
             default_name(&kind, &key)
@@ -400,7 +415,8 @@ fn add_hint_only_volumes(hints: &[StorageHint], volumes: &mut Vec<Volume>) {
         if hint.primary || !hint.removable {
             continue;
         }
-        if !hint.state.is_empty() && hint.state != "mounted" && hint.state != "mounted_ro" {
+        let state = hint.state();
+        if !state.is_empty() && state != "mounted" && state != "mounted_ro" {
             continue;
         }
         let Some(path) = hint.path.as_deref() else {
@@ -416,11 +432,12 @@ fn add_hint_only_volumes(hints: &[StorageHint], volumes: &mut Vec<Volume>) {
         }
         // 只要 Android 报告该卷已挂载，就保留它；路径暂时不可访问时
         // `readable` 会为 false，界面会提示「未开放访问」，而不是直接隐藏。
-        let kind = classify(None, &hint.description);
-        let name = if hint.description.is_empty() {
+        let description = hint.description();
+        let kind = classify(None, description);
+        let name = if description.is_empty() {
             default_name(&kind, &key)
         } else {
-            hint.description.clone()
+            description.to_string()
         };
         let (total, free) = disk_space(path);
         volumes.push(Volume {
@@ -519,5 +536,17 @@ mod tests {
     fn volume_key_from_mount_point() {
         assert_eq!(volume_key("/storage/1234-5678/"), "1234-5678");
         assert_eq!(volume_key("/mnt/media_rw/1234-5678"), "1234-5678");
+    }
+
+    #[test]
+    fn storage_hint_accepts_explicit_null_fields() {
+        let hint: StorageHint = serde_json::from_str(
+            r#"{"path":null,"description":null,"removable":true,"primary":false,"state":null,"uuid":null}"#,
+        )
+        .unwrap();
+        assert_eq!(hint.description(), "");
+        assert_eq!(hint.state(), "");
+        assert_eq!(hint.uuid(), "");
+        assert!(hint.path.is_none());
     }
 }
