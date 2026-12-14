@@ -16,32 +16,68 @@ Future<String?> showNameDialog(
   String? hintText,
   String? confirmLabel,
 }) {
-  final controller = TextEditingController(text: initialText);
   return showDialog<String>(
     context: context,
-    builder: (context) {
-      return AlertDialog(
-        title: Text(title),
-        content: TextField(
-          controller: controller,
-          autofocus: true,
-          textInputAction: TextInputAction.done,
-          decoration: InputDecoration(hintText: hintText ?? tr('名称')),
-          onSubmitted: (value) => Navigator.of(context).pop(value.trim()),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(),
-            child: Text(tr('取消')),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(controller.text.trim()),
-            child: Text(confirmLabel ?? tr('确定')),
-          ),
-        ],
-      );
-    },
+    builder: (_) => _NameDialog(
+      title: title,
+      initialText: initialText,
+      hintText: hintText,
+      confirmLabel: confirmLabel,
+    ),
   );
+}
+
+class _NameDialog extends StatefulWidget {
+  const _NameDialog({
+    required this.title,
+    required this.initialText,
+    this.hintText,
+    this.confirmLabel,
+  });
+
+  final String title;
+  final String initialText;
+  final String? hintText;
+  final String? confirmLabel;
+
+  @override
+  State<_NameDialog> createState() => _NameDialogState();
+}
+
+class _NameDialogState extends State<_NameDialog> {
+  late final TextEditingController _controller = TextEditingController(
+    text: widget.initialText,
+  );
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        textInputAction: TextInputAction.done,
+        decoration: InputDecoration(hintText: widget.hintText ?? tr('名称')),
+        onSubmitted: (value) => Navigator.of(context).pop(value.trim()),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: Text(tr('取消')),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text.trim()),
+          child: Text(widget.confirmLabel ?? tr('确定')),
+        ),
+      ],
+    );
+  }
 }
 
 Future<bool> showConfirmDialog(

@@ -64,6 +64,7 @@ class _CrashLogScreenState extends State<CrashLogScreen> {
   Future<void> _clear() async {
     try {
       await _service.crashClear();
+      if (!mounted) return;
       await _load();
       _snack(tr('已清空日志'));
     } catch (error) {

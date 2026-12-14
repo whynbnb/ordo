@@ -15,16 +15,26 @@ Future<T> runWithJobProgress<T>(
 ) async {
   final service = OrdoService.instance;
   final jobId = service.jobCreate();
-  final navigator = Navigator.of(context, rootNavigator: true);
-  showDialog<void>(
-    context: context,
-    barrierDismissible: false,
-    builder: (_) => _JobProgressDialog(title: title, jobId: jobId),
-  ).ignore();
+  NavigatorState? navigator;
+  DialogRoute<void>? route;
+  if (context.mounted) {
+    navigator = Navigator.of(context, rootNavigator: true);
+    route = DialogRoute<void>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => _JobProgressDialog(title: title, jobId: jobId),
+    );
+    navigator.push(route);
+  }
   try {
     return await run(jobId);
   } finally {
-    if (navigator.canPop()) navigator.pop();
+    if (route != null &&
+        route.isActive &&
+        navigator != null &&
+        navigator.mounted) {
+      navigator.removeRoute(route);
+    }
     service.jobCleanup(jobId);
   }
 }

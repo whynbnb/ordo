@@ -29,6 +29,7 @@ class _TrashScreenState extends State<TrashScreen> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() {
       _loading = true;
       _error = null;
@@ -52,6 +53,7 @@ class _TrashScreenState extends State<TrashScreen> {
   Future<void> _restore(TrashEntry entry) async {
     try {
       final result = await _service.trashRestore([entry.id]);
+      if (!mounted) return;
       await _load();
       _snack(
         result.restored > 0 ? tr('已恢复「{p0}」', {'p0': entry.name}) : tr('恢复失败'),
@@ -65,6 +67,7 @@ class _TrashScreenState extends State<TrashScreen> {
   Future<void> _remove(TrashEntry entry) async {
     try {
       final result = await _service.trashRemove([entry.id]);
+      if (!mounted) return;
       await _load();
       _snack(
         result.deleted > 0 ? tr('已彻底删除「{p0}」', {'p0': entry.name}) : tr('删除失败'),
@@ -86,6 +89,7 @@ class _TrashScreenState extends State<TrashScreen> {
     if (!confirmed || !mounted) return;
     try {
       final deleted = await _service.trashEmpty();
+      if (!mounted) return;
       await _load();
       _snack(tr('已清空 {deleted} 项', {'deleted': deleted}));
     } catch (error) {

@@ -41,6 +41,7 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
   }
 
   Future<void> _run() async {
+    if (!mounted) return;
     try {
       final result = await runWithJobProgress<AnalyzeResult>(
         context,
@@ -66,6 +67,7 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
     final paths = group.files.skip(1).map((file) => file.path).toList();
     try {
       final result = await _service.delete(paths, toTrash: true);
+      if (!mounted) return;
       _snack(
         result.trashed > 0 ? tr('已移入回收站 {p0} 个', {'p0': result.trashed}) : tr('删除失败'),
         errors: result.errors,
@@ -196,6 +198,7 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
     if (!confirmed || !mounted) return;
     try {
       final result = await _service.delete([file.path], toTrash: toTrash);
+      if (!mounted) return;
       final parts = <String>[];
       if (result.trashed > 0) parts.add(tr('已移入回收站'));
       if (result.deleted > 0) parts.add(tr('已永久删除'));

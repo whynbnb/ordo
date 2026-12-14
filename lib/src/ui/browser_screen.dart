@@ -1053,6 +1053,7 @@ class _BrowserScreenState extends State<BrowserScreen>
     if (paths.isEmpty) return;
     try {
       final result = await _service.vaultMove(paths);
+      if (!mounted) return;
       _controller.clearSelection();
       await _controller.refresh();
       _snack(tr('已移入隐私空间 {p0} 项', {'p0': result.count}), errors: result.errors);
@@ -1087,6 +1088,7 @@ class _BrowserScreenState extends State<BrowserScreen>
     if (confirmed != true || !mounted) return;
     try {
       final result = await _service.secureDelete(paths);
+      if (!mounted) return;
       _controller.clearSelection();
       await _controller.refresh();
       _snack(tr('已安全删除 {p0} 项', {'p0': result.deleted}), errors: result.errors);
@@ -1130,6 +1132,7 @@ class _BrowserScreenState extends State<BrowserScreen>
     if (toTrash == null || !mounted) return;
     try {
       final result = await _service.delete(paths, toTrash: toTrash);
+      if (!mounted) return;
       _controller.clearSelection();
       await _controller.refresh();
       final parts = <String>[];

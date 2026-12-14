@@ -30,6 +30,7 @@ class _VaultScreenState extends State<VaultScreen> {
   }
 
   Future<void> _load() async {
+    if (!mounted) return;
     setState(() {
       _busy = true;
       _error = null;
@@ -65,6 +66,7 @@ class _VaultScreenState extends State<VaultScreen> {
     if (dest == null || !mounted) return;
     try {
       final result = await _service.vaultRestore(_selected.toList(), dest);
+      if (!mounted) return;
       _snack(tr('已还原 {p0} 项', {'p0': result.count}), errors: result.errors);
       await _load();
     } catch (error) {
@@ -97,6 +99,7 @@ class _VaultScreenState extends State<VaultScreen> {
     if (confirmed != true || !mounted) return;
     try {
       final result = await _service.vaultDelete(_selected.toList());
+      if (!mounted) return;
       _snack(tr('已删除 {p0} 项', {'p0': result.deleted}), errors: result.errors);
       await _load();
     } catch (error) {
