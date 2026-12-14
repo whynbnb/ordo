@@ -30,7 +30,17 @@ pub fn thumbnail(path: &str, max_px: u32) -> Result<Vec<u8>, String> {
         if let Some(parent) = cache.parent() {
             let _ = std::fs::create_dir_all(parent);
         }
-        let _ = std::fs::write(&cache, &output);
+        // 先写临时文件再原子重命名，避免并发读取到写了一半的缓存。
+        let nanos = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .map(|d| d.as_nanos())
+            .unwrap_or(0);
+        let temp = cache.with_extension(format!("{}_{}.tmp", std::process::id(), nanos));
+        if std::fs::write(&temp, &output).is_ok() {
+            let _ = std::fs::rename(&temp, &cache);
+        } else {
+            let _ = std::fs::remove_file(&temp);
+        }
     }
 
     Ok(output)
@@ -41,7 +51,7 @@ fn cache_key(path: &str, meta: &std::fs::Metadata, px: u32) -> String {
         .modified()
         .ok()
         .and_then(|t| t.duration_since(std::time::UNIX_EPOCH).ok())
-        .map(|d| d.as_secs())
+        .map(|d| d.as_nanos())
         .unwrap_or(0);
     let mut hasher = Sha256::new();
     hasher.update(path.as_bytes());

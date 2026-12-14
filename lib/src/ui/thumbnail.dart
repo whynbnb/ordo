@@ -18,8 +18,13 @@ class ThumbnailProvider {
   final Map<String, Future<Uint8List?>> _pending = {};
   static const int _maxEntries = 400;
 
-  Future<Uint8List?> get(String path, int maxPx) {
-    final key = '$path|$maxPx';
+  Future<Uint8List?> get(
+    String path,
+    int maxPx, {
+    int modified = 0,
+    int size = 0,
+  }) {
+    final key = '$path|$maxPx|$modified|$size';
     final cached = _cache[key];
     if (cached != null) return Future.value(cached);
     final pending = _pending[key];
@@ -76,18 +81,48 @@ class ThumbnailImage extends StatefulWidget {
 class _ThumbnailImageState extends State<ThumbnailImage> {
   Uint8List? _bytes;
   bool _requested = false;
+  int _requestToken = 0;
 
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     if (_requested) return;
     _requested = true;
+    _request();
+  }
+
+  @override
+  void didUpdateWidget(covariant ThumbnailImage oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    final old = oldWidget.entry;
+    final next = widget.entry;
+    if (old.path != next.path ||
+        old.size != next.size ||
+        old.modified != next.modified ||
+        oldWidget.size != widget.size) {
+      _requested = true;
+      _bytes = null;
+      _request();
+    }
+  }
+
+  void _request() {
+    final token = ++_requestToken;
     final maxPx = (widget.size * MediaQuery.of(context).devicePixelRatio)
         .round()
         .clamp(64, 512);
-    ThumbnailProvider.instance.get(widget.entry.path, maxPx).then((bytes) {
-      if (mounted) setState(() => _bytes = bytes);
-    });
+    final entry = widget.entry;
+    ThumbnailProvider.instance
+        .get(
+          entry.path,
+          maxPx,
+          modified: entry.modified,
+          size: entry.size,
+        )
+        .then((bytes) {
+          if (!mounted || token != _requestToken) return;
+          setState(() => _bytes = bytes);
+        });
   }
 
   @override
