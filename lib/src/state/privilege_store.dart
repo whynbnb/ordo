@@ -99,12 +99,23 @@ class PrivilegeStore extends ChangeNotifier {
       await PrefsStore.instance.setValue(_key, mode);
       return true;
     } catch (error) {
+      // 原生侧或核心侧可能已经部分切换，清理到一致的关闭状态。
+      try {
+        OrdoService.instance.privClear();
+      } catch (_) {
+        // 忽略：核心未加载或未配置。
+      }
+      await PlatformService.privStop();
       _error = error is PlatformException
           ? (error.message ?? error.code)
           : '$error';
       _active = false;
       _mode = 'off';
-      await PrefsStore.instance.setValue(_key, null);
+      try {
+        await PrefsStore.instance.setValue(_key, null);
+      } catch (_) {
+        // 即使持久化失败也要保持内存状态一致。
+      }
       return false;
     } finally {
       _busy = false;
@@ -117,17 +128,24 @@ class PrivilegeStore extends ChangeNotifier {
     _busy = true;
     notifyListeners();
     try {
-      OrdoService.instance.privClear();
-    } catch (_) {
-      // 忽略：核心未加载或未配置。
+      try {
+        OrdoService.instance.privClear();
+      } catch (_) {
+        // 忽略：核心未加载或未配置。
+      }
+      await PlatformService.privStop();
+      _mode = 'off';
+      _active = false;
+      _error = null;
+      try {
+        await PrefsStore.instance.setValue(_key, null);
+      } catch (_) {
+        // 忽略持久化失败。
+      }
+    } finally {
+      _busy = false;
+      notifyListeners();
     }
-    await PlatformService.privStop();
-    _mode = 'off';
-    _active = false;
-    _error = null;
-    await PrefsStore.instance.setValue(_key, null);
-    _busy = false;
-    notifyListeners();
   }
 
   /// 启动时恢复上次启用的模式（辅助进程可能已随系统重启消失）。

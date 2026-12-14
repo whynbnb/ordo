@@ -4,8 +4,15 @@
     <external-path
         name="external_storage"
         path="." />
-    <!-- 外接存储卡、以及其它可访问路径。 -->
+    <!-- 外接存储卡 / U 盘等（仅限 /storage 下，不暴露整个文件系统）。 -->
     <root-path
-        name="root"
+        name="storage"
+        path="storage/" />
+    <!-- 应用自己的缓存与私有目录（远程下载缓存等）。 -->
+    <cache-path
+        name="cache"
+        path="." />
+    <files-path
+        name="files"
         path="." />
 </paths>

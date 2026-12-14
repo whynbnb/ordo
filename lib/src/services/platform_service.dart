@@ -1,5 +1,7 @@
 import 'package:flutter/services.dart';
 
+import '../core/ordo_exception.dart';
+
 /// 与 Android 原生层交互：存储权限、打开 / 分享文件。
 class PlatformService {
   PlatformService._();
@@ -53,7 +55,7 @@ class PlatformService {
       {'mode': mode},
     );
     if (result == null) {
-      throw Exception('启动高权限服务失败');
+      throw const OrdoException('启动高权限服务失败');
     }
     return result;
   }

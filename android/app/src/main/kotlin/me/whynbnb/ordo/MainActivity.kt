@@ -49,6 +49,7 @@ class MainActivity : FlutterActivity() {
     private var pendingPermissionResult: MethodChannel.Result? = null
     private var pendingAuthResult: MethodChannel.Result? = null
     private var channel: MethodChannel? = null
+    private var notificationPermissionRequested = false
 
     // 外部介质（U 盘 / 存储卡）插拔监听。
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -307,6 +308,12 @@ class MainActivity : FlutterActivity() {
         storageReceiver = null
         pendingStorageCheck?.let { mainHandler.removeCallbacks(it) }
         pendingStorageCheck = null
+        pendingPermissionResult?.success(false)
+        pendingPermissionResult = null
+        pendingAuthResult?.success(false)
+        pendingAuthResult = null
+        channel?.setMethodCallHandler(null)
+        channel = null
         super.onDestroy()
     }
 
@@ -782,6 +789,7 @@ class MainActivity : FlutterActivity() {
         AudioPlaybackService.start(this)
         val name = File(path).name
         AudioPlayerHolder.load(this, path, name) { duration ->
+            if (duration < 0) AudioPlaybackService.stop(this)
             runCatching { result.success(duration) }
         }
     }
@@ -793,6 +801,8 @@ class MainActivity : FlutterActivity() {
         ) {
             return
         }
+        if (notificationPermissionRequested) return
+        notificationPermissionRequested = true
         try {
             requestPermissions(arrayOf(Manifest.permission.POST_NOTIFICATIONS), REQUEST_NOTIFICATIONS)
         } catch (_: Exception) {

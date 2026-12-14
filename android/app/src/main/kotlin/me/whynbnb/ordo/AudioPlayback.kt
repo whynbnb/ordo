@@ -120,6 +120,13 @@ object AudioPlayerHolder {
             runCatching { if (current.isPlaying) current.stop() }
             runCatching { current.release() }
         }
+        runCatching {
+            session?.setPlaybackState(
+                PlaybackState.Builder()
+                    .setState(PlaybackState.STATE_STOPPED, 0L, 0f)
+                    .build()
+            )
+        }
     }
 
     fun releaseAll() {
@@ -166,26 +173,30 @@ class AudioPlaybackService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        if (intent == null) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
         ensureChannel()
         startForeground(NOTIFICATION_ID, buildNotification())
-        when (intent?.action) {
+        when (intent.action) {
             ACTION_TOGGLE -> AudioPlayerHolder.toggle()
             ACTION_PLAY -> AudioPlayerHolder.play()
             ACTION_PAUSE -> AudioPlayerHolder.pause()
             ACTION_STOP -> {
-                AudioPlayerHolder.release()
+                AudioPlayerHolder.releaseAll()
                 stopForeground(STOP_FOREGROUND_REMOVE)
                 stopSelf()
                 return START_NOT_STICKY
             }
         }
         updateNotification()
-        return START_STICKY
+        return START_NOT_STICKY
     }
 
     override fun onDestroy() {
         AudioPlayerHolder.onStateChanged = null
-        if (!AudioPlayerHolder.isPlaying()) AudioPlayerHolder.release()
+        AudioPlayerHolder.releaseAll()
         super.onDestroy()
     }
 

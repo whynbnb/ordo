@@ -72,12 +72,20 @@ object AdbManager {
         }
 
         val bytes = helperBytes(context)
-        val deploy = manager.openStream("shell:cat > $ADB_HELPER_PATH")
+        val deploy = manager.openStream(
+            "shell:cat > $ADB_HELPER_PATH && chmod 700 $ADB_HELPER_PATH && echo ORDO_OK"
+        )
         val deployOut = deploy.openOutputStream()
         deployOut.write(bytes)
         deployOut.flush()
+        runCatching { deployOut.close() }
+        val result = runCatching {
+            deploy.openInputStream().readBytes().decodeToString()
+        }.getOrDefault("")
         runCatching { deploy.close() }
-        runCatching { shell(manager, "chmod 700 $ADB_HELPER_PATH") }
+        if (!result.contains("ORDO_OK")) {
+            throw IllegalStateException("部署高权限服务失败")
+        }
 
         val stream = manager.openStream("shell:$ADB_HELPER_PATH")
         val daemonOut = stream.openOutputStream()

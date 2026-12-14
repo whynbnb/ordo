@@ -720,6 +720,7 @@ const Map<String, String> enErrorMessages = {
   '压缩包包含不安全的路径': 'Archive contains an unsafe path',
   '压缩包包含不支持的条目类型': 'Archive contains an unsupported entry type',
   '解压路径包含符号链接': 'Extraction path contains a symlink',
+  '启动高权限服务失败': 'Failed to start privilege service',
 };
 
 /// Rust 错误信息前缀（含分隔符）-> 英文前缀。

@@ -104,10 +104,7 @@ object PrivilegeManager {
         if (!awaitBinder()) return false
         if (runCatching { Shizuku.isPreV11() }.getOrDefault(false)) return false
         if (shizukuPermission() == PackageManager.PERMISSION_GRANTED) return true
-        // 用户曾选择「拒绝且不再询问」。
-        if (runCatching { Shizuku.shouldShowRequestPermissionRationale() }.getOrDefault(false)) {
-            return false
-        }
+        // 即使之前拒绝过一次也应允许再次发起授权请求。
         val future = CompletableFuture<Boolean>()
         permissionFuture = future
         // Shizuku 会拉起管理器的授权界面，放到主线程发起更稳妥。
@@ -160,11 +157,16 @@ object PrivilegeManager {
         val process = ProcessBuilder("su", "-c", HELPER_PATH)
             .redirectErrorStream(true)
             .start()
-        process.outputStream.write((token + "\n").toByteArray())
-        process.outputStream.flush()
-        val port = awaitPort(process.inputStream)
-        suProcess = process
-        return port
+        return try {
+            process.outputStream.write((token + "\n").toByteArray())
+            process.outputStream.flush()
+            val port = awaitPort(process.inputStream)
+            suProcess = process
+            port
+        } catch (error: Exception) {
+            runCatching { process.destroy() }
+            throw error
+        }
     }
 
     private fun startWithShizuku(context: Context, token: String): Int {
@@ -178,11 +180,16 @@ object PrivilegeManager {
         )
 
         val process = shizukuNewProcess(arrayOf("sh", "-c", HELPER_PATH))
-        process.outputStream.write((token + "\n").toByteArray())
-        process.outputStream.flush()
-        val port = awaitPort(process.inputStream)
-        shizukuProcess = process
-        return port
+        return try {
+            process.outputStream.write((token + "\n").toByteArray())
+            process.outputStream.flush()
+            val port = awaitPort(process.inputStream)
+            shizukuProcess = process
+            port
+        } catch (error: Exception) {
+            runCatching { process.destroy() }
+            throw error
+        }
     }
 
     // ---------------------------------------------------------------------
@@ -215,12 +222,12 @@ object PrivilegeManager {
         }
 
         val finished = waitFor(process, 60000)
-        val output = runCatching { process.inputStream.readBytes().decodeToString() }
-            .getOrDefault("")
         if (!finished) {
             runCatching { process.destroy() }
             throw IllegalStateException("部署高权限服务超时")
         }
+        val output = runCatching { process.inputStream.readBytes().decodeToString() }
+            .getOrDefault("")
         val code = runCatching { process.exitValue() }.getOrDefault(0)
         if (code != 0) {
             throw IllegalStateException(
