@@ -20,6 +20,7 @@ import '../state/transfer_clipboard.dart';
 import '../state/transfer_queue.dart';
 import '../state/view_store.dart';
 import 'archive_actions.dart';
+import 'briefcase_screen.dart';
 import 'archive_viewer.dart';
 import 'dialogs.dart';
 import 'drop_overlay.dart';
@@ -447,6 +448,7 @@ class _BrowserScreenState extends State<BrowserScreen>
             ),
             const PopupMenuDivider(),
             PopupMenuItem(value: 'create', child: Text(tr('新建…'))),
+            PopupMenuItem(value: 'briefcase', child: Text(tr('公文包…'))),
             const PopupMenuDivider(),
             PopupMenuItem(
               value: 'view',
@@ -708,6 +710,13 @@ class _BrowserScreenState extends State<BrowserScreen>
         _showIconSizeSheet();
       case 'sort':
         _showSortSheet();
+      case 'briefcase':
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(
+            builder: (_) =>
+                BriefcaseScreen(launchPath: _path, launchTitle: _title),
+          ),
+        );
     }
   }
 

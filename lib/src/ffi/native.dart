@@ -47,6 +47,11 @@ typedef _NativeAnalyze = _CStr Function(_CStr, Uint64);
 typedef _DartAnalyze = _CStr Function(_CStr, int);
 typedef _NativeStrJob = _CStr Function(_CStr, Uint64);
 typedef _DartStrJob = _CStr Function(_CStr, int);
+typedef _NativeStrStrJob = _CStr Function(_CStr, _CStr, Uint64);
+typedef _DartStrStrJob = _CStr Function(_CStr, _CStr, int);
+typedef _NativeBriefcaseBind = _CStr Function(_CStr, _CStr, _CStr, _CStr, Bool);
+typedef _DartBriefcaseBind =
+    _CStr Function(_CStr, _CStr, _CStr, _CStr, bool);
 typedef _NativeStrU32 = _CStr Function(_CStr, Uint32);
 typedef _DartStrU32 = _CStr Function(_CStr, int);
 typedef _NativeU32Str2 = _CStr Function(Uint32, _CStr, _CStr);
@@ -222,6 +227,27 @@ class _OrdoBindings {
       .lookupFunction<_NativeZero, _DartZero>('ordo_server_log_clear');
   late final _DartImportFd importFd = _lib
       .lookupFunction<_NativeImportFd, _DartImportFd>('ordo_import_fd');
+  late final _DartZero briefcaseState = _lib
+      .lookupFunction<_NativeZero, _DartZero>('ordo_briefcase_state');
+  late final _DartBriefcaseBind briefcaseBind = _lib
+      .lookupFunction<_NativeBriefcaseBind, _DartBriefcaseBind>(
+        'ordo_briefcase_bind',
+      );
+  late final _Dart1 briefcaseRemove = _lib.lookupFunction<_Native1, _Dart1>(
+    'ordo_briefcase_remove',
+  );
+  late final _Dart2 briefcaseSetPolicy = _lib
+      .lookupFunction<_Native2, _Dart2>('ordo_briefcase_set_policy');
+  late final _Dart2 briefcaseSetExclusions = _lib
+      .lookupFunction<_Native2, _Dart2>('ordo_briefcase_set_exclusions');
+  late final _DartStrJob briefcasePlan = _lib
+      .lookupFunction<_NativeStrJob, _DartStrJob>('ordo_briefcase_plan');
+  late final _DartStrStrJob briefcaseApply = _lib
+      .lookupFunction<_NativeStrStrJob, _DartStrStrJob>(
+        'ordo_briefcase_apply',
+      );
+  late final _DartZero briefcaseProgress = _lib
+      .lookupFunction<_NativeZero, _DartZero>('ordo_briefcase_progress');
   late final _DartZero favoriteList = _lib
       .lookupFunction<_NativeZero, _DartZero>('ordo_favorite_list');
   late final _Dart2 favoriteAdd = _lib.lookupFunction<_Native2, _Dart2>(
@@ -576,6 +602,88 @@ dynamic nativeExecute(String op, List<Object?> args) {
           }),
         ),
       );
+    case 'briefcaseState':
+      return _decode(_take(bindings, bindings.briefcaseState()));
+    case 'briefcaseBind':
+      return _decode(
+        _take(
+          bindings,
+          _withCString(args[0] as String, (briefcasePath) {
+            return _withCString(args[1] as String, (workspacePath) {
+              return _withCString(args[2] as String, (name) {
+                return _withCString(
+                  args[3] as String,
+                  (exclusions) => bindings.briefcaseBind(
+                    briefcasePath,
+                    workspacePath,
+                    name,
+                    exclusions,
+                    args[4] as bool,
+                  ),
+                );
+              });
+            });
+          }),
+        ),
+      );
+    case 'briefcaseRemove':
+      return _decode(
+        _take(
+          bindings,
+          _withCString(
+            args[0] as String,
+            (id) => bindings.briefcaseRemove(id),
+          ),
+        ),
+      );
+    case 'briefcaseSetPolicy':
+      return _decode(
+        _take(
+          bindings,
+          _withCString(args[0] as String, (id) {
+            return _withCString(
+              args[1] as String,
+              (policy) => bindings.briefcaseSetPolicy(id, policy),
+            );
+          }),
+        ),
+      );
+    case 'briefcaseSetExclusions':
+      return _decode(
+        _take(
+          bindings,
+          _withCString(args[0] as String, (id) {
+            return _withCString(
+              args[1] as String,
+              (patterns) => bindings.briefcaseSetExclusions(id, patterns),
+            );
+          }),
+        ),
+      );
+    case 'briefcasePlan':
+      return _decode(
+        _take(
+          bindings,
+          _withCString(
+            args[0] as String,
+            (id) => bindings.briefcasePlan(id, args[1] as int),
+          ),
+        ),
+      );
+    case 'briefcaseApply':
+      return _decode(
+        _take(
+          bindings,
+          _withCString(args[0] as String, (id) {
+            return _withCString(
+              args[1] as String,
+              (plan) => bindings.briefcaseApply(id, plan, args[2] as int),
+            );
+          }),
+        ),
+      );
+    case 'briefcaseProgress':
+      return _decode(_take(bindings, bindings.briefcaseProgress()));
     case 'favoriteList':
       return _decode(_take(bindings, bindings.favoriteList()));
     case 'favoriteAdd':

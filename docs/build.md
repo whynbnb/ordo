@@ -54,6 +54,8 @@ ORDO_CORE_LIB="$PWD/rust/target/debug/libordo_core.dylib" \
   flutter test test/ffi_integration_test.dart
 ```
 
+The Rust test suite includes briefcase format / exclusion / three-way sync / conflict / write-safety tests, and the Dart integration test covers briefcase bind, scan, sync, conflict and unbind end to end.
+
 ---
 
 <a id="zh"></a>
@@ -112,3 +114,5 @@ cargo build --manifest-path rust/Cargo.toml
 ORDO_CORE_LIB="$PWD/rust/target/debug/libordo_core.dylib" \
   flutter test test/ffi_integration_test.dart
 ```
+
+Rust 单元测试包含公文包格式 / 排除规则 / 三方同步 / 冲突 / 写入安全用例；Dart 集成测试端到端覆盖公文包绑定、扫描、同步、冲突与移除绑定。

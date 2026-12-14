@@ -1055,3 +1055,385 @@ class CrashLog {
     );
   }
 }
+
+/// 公文包（Ordoa Briefcase v1）：冲突处理策略。
+enum BriefcaseConflictPolicy { keepBoth, preferLocal, preferBriefcase }
+
+BriefcaseConflictPolicy parseBriefcaseConflictPolicy(String? value) {
+  switch (value?.toLowerCase()) {
+    case 'preferlocal':
+    case 'prefer-local':
+    case 'prefer_local':
+    case '1':
+      return BriefcaseConflictPolicy.preferLocal;
+    case 'preferbriefcase':
+    case 'prefer-briefcase':
+    case 'prefer_briefcase':
+    case '2':
+      return BriefcaseConflictPolicy.preferBriefcase;
+    default:
+      return BriefcaseConflictPolicy.keepBoth;
+  }
+}
+
+extension BriefcaseConflictPolicyWire on BriefcaseConflictPolicy {
+  String get wire => switch (this) {
+    BriefcaseConflictPolicy.keepBoth => 'keepBoth',
+    BriefcaseConflictPolicy.preferLocal => 'preferLocal',
+    BriefcaseConflictPolicy.preferBriefcase => 'preferBriefcase',
+  };
+
+  String get labelKey => switch (this) {
+    BriefcaseConflictPolicy.keepBoth => '保留两者（推荐）',
+    BriefcaseConflictPolicy.preferLocal => '本地优先',
+    BriefcaseConflictPolicy.preferBriefcase => '公文包优先',
+  };
+}
+
+/// 公文包 / 工作文件夹端点。
+class BriefcaseEndpoint {
+  const BriefcaseEndpoint({
+    required this.kind,
+    required this.connectionId,
+    required this.path,
+  });
+
+  final String kind;
+  final String? connectionId;
+  final String path;
+
+  bool get isConnection => kind.toLowerCase() == 'connection';
+
+  factory BriefcaseEndpoint.fromJson(Map<String, dynamic> json) {
+    return BriefcaseEndpoint(
+      kind: json['kind'] as String? ?? 'local',
+      connectionId: json['connectionId']?.toString(),
+      path: json['path'] as String? ?? '',
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+    'kind': kind,
+    'connectionId': connectionId,
+    'path': path,
+  };
+}
+
+/// 本机保存的一条公文包绑定（不含基线明细）。
+class BriefcaseBinding {
+  const BriefcaseBinding({
+    required this.briefcaseId,
+    required this.name,
+    required this.briefcase,
+    required this.workspace,
+    required this.lastSyncAt,
+    required this.conflictPolicy,
+  });
+
+  final String briefcaseId;
+  final String name;
+  final BriefcaseEndpoint briefcase;
+  final BriefcaseEndpoint workspace;
+  final DateTime? lastSyncAt;
+  final BriefcaseConflictPolicy conflictPolicy;
+
+  factory BriefcaseBinding.fromJson(Map<String, dynamic> json) {
+    return BriefcaseBinding(
+      briefcaseId: json['briefcaseId'] as String? ?? '',
+      name: json['name'] as String? ?? '',
+      briefcase: BriefcaseEndpoint.fromJson(
+        ((json['briefcase'] as Map?) ?? const {}).cast<String, dynamic>(),
+      ),
+      workspace: BriefcaseEndpoint.fromJson(
+        ((json['workspace'] as Map?) ?? const {}).cast<String, dynamic>(),
+      ),
+      lastSyncAt: DateTime.tryParse(json['lastSyncAt'] as String? ?? ''),
+      conflictPolicy: parseBriefcaseConflictPolicy(
+        json['conflictPolicy']?.toString(),
+      ),
+    );
+  }
+
+  BriefcaseBinding copyWith({
+    String? name,
+    DateTime? lastSyncAt,
+    BriefcaseConflictPolicy? conflictPolicy,
+  }) {
+    return BriefcaseBinding(
+      briefcaseId: briefcaseId,
+      name: name ?? this.name,
+      briefcase: briefcase,
+      workspace: workspace,
+      lastSyncAt: lastSyncAt ?? this.lastSyncAt,
+      conflictPolicy: conflictPolicy ?? this.conflictPolicy,
+    );
+  }
+}
+
+/// 本机公文包本地状态（设备标识与绑定列表）。
+class BriefcaseLocalState {
+  const BriefcaseLocalState({
+    required this.deviceId,
+    required this.deviceName,
+    required this.deviceShortId,
+    required this.bindings,
+  });
+
+  final String deviceId;
+  final String deviceName;
+  final String deviceShortId;
+  final List<BriefcaseBinding> bindings;
+
+  static const empty = BriefcaseLocalState(
+    deviceId: '',
+    deviceName: '',
+    deviceShortId: '',
+    bindings: [],
+  );
+
+  factory BriefcaseLocalState.fromJson(Map<String, dynamic> json) {
+    final raw = json['bindings'] as List? ?? const [];
+    return BriefcaseLocalState(
+      deviceId: json['deviceId'] as String? ?? '',
+      deviceName: json['deviceName'] as String? ?? '',
+      deviceShortId: json['deviceShortId'] as String? ?? '',
+      bindings: raw
+          .map(
+            (e) =>
+                BriefcaseBinding.fromJson((e as Map).cast<String, dynamic>()),
+          )
+          .toList(),
+    );
+  }
+}
+
+/// 公文包配置 `.ordoa-briefcase.json`（界面展示用）。
+class BriefcaseConfig {
+  const BriefcaseConfig({
+    required this.format,
+    required this.version,
+    required this.id,
+    required this.name,
+    required this.createdAt,
+    required this.exclude,
+  });
+
+  final String format;
+  final int version;
+  final String id;
+  final String? name;
+  final String? createdAt;
+  final List<String> exclude;
+
+  factory BriefcaseConfig.fromJson(Map<String, dynamic> json) {
+    final raw = json['exclude'] as List? ?? const [];
+    return BriefcaseConfig(
+      format: json['format'] as String? ?? '',
+      version: (json['version'] as num?)?.toInt() ?? 0,
+      id: json['id'] as String? ?? '',
+      name: json['name'] as String?,
+      createdAt: json['createdAt'] as String?,
+      exclude: raw.map((e) => e.toString()).toList(),
+    );
+  }
+}
+
+/// 同步计划中的单个动作。
+enum BriefcaseChangeKind {
+  uploadLocal,
+  downloadBriefcase,
+  deleteLocal,
+  deleteBriefcase,
+  conflictKeepBoth,
+  conflictUseLocal,
+  conflictUseBriefcase,
+}
+
+BriefcaseChangeKind _parseBriefcaseChangeKind(String? value) {
+  switch (value) {
+    case 'downloadBriefcase':
+      return BriefcaseChangeKind.downloadBriefcase;
+    case 'deleteLocal':
+      return BriefcaseChangeKind.deleteLocal;
+    case 'deleteBriefcase':
+      return BriefcaseChangeKind.deleteBriefcase;
+    case 'conflictKeepBoth':
+      return BriefcaseChangeKind.conflictKeepBoth;
+    case 'conflictUseLocal':
+      return BriefcaseChangeKind.conflictUseLocal;
+    case 'conflictUseBriefcase':
+      return BriefcaseChangeKind.conflictUseBriefcase;
+    default:
+      return BriefcaseChangeKind.uploadLocal;
+  }
+}
+
+class BriefcaseChange {
+  const BriefcaseChange({
+    required this.relativePath,
+    required this.kind,
+    required this.localHash,
+    required this.briefcaseHash,
+    required this.conflictPath,
+  });
+
+  final String relativePath;
+  final BriefcaseChangeKind kind;
+  final String? localHash;
+  final String? briefcaseHash;
+  final String? conflictPath;
+
+  bool get isConflict =>
+      kind == BriefcaseChangeKind.conflictKeepBoth ||
+      kind == BriefcaseChangeKind.conflictUseLocal ||
+      kind == BriefcaseChangeKind.conflictUseBriefcase;
+
+  factory BriefcaseChange.fromJson(Map<String, dynamic> json) {
+    return BriefcaseChange(
+      relativePath: json['relativePath'] as String? ?? '',
+      kind: _parseBriefcaseChangeKind(json['kind']?.toString()),
+      localHash: json['localHash'] as String?,
+      briefcaseHash: json['briefcaseHash'] as String?,
+      conflictPath: json['conflictPath'] as String?,
+    );
+  }
+}
+
+/// 扫描两侧后得到的同步计划。
+class BriefcasePlan {
+  const BriefcasePlan({
+    required this.planId,
+    required this.briefcaseId,
+    required this.binding,
+    required this.config,
+    required this.changes,
+    required this.uploadCount,
+    required this.downloadCount,
+    required this.deleteCount,
+    required this.conflictCount,
+    required this.hasChanges,
+  });
+
+  final int planId;
+  final String briefcaseId;
+  final BriefcaseBinding binding;
+  final BriefcaseConfig config;
+  final List<BriefcaseChange> changes;
+  final int uploadCount;
+  final int downloadCount;
+  final int deleteCount;
+  final int conflictCount;
+  final bool hasChanges;
+
+  factory BriefcasePlan.fromJson(Map<String, dynamic> json) {
+    final raw = json['changes'] as List? ?? const [];
+    return BriefcasePlan(
+      planId: (json['planId'] as num?)?.toInt() ?? 0,
+      briefcaseId: json['briefcaseId'] as String? ?? '',
+      binding: BriefcaseBinding.fromJson(
+        ((json['binding'] as Map?) ?? const {}).cast<String, dynamic>(),
+      ),
+      config: BriefcaseConfig.fromJson(
+        ((json['config'] as Map?) ?? const {}).cast<String, dynamic>(),
+      ),
+      changes: raw
+          .map(
+            (e) => BriefcaseChange.fromJson((e as Map).cast<String, dynamic>()),
+          )
+          .toList(),
+      uploadCount: (json['uploadCount'] as num?)?.toInt() ?? 0,
+      downloadCount: (json['downloadCount'] as num?)?.toInt() ?? 0,
+      deleteCount: (json['deleteCount'] as num?)?.toInt() ?? 0,
+      conflictCount: (json['conflictCount'] as num?)?.toInt() ?? 0,
+      hasChanges: json['hasChanges'] as bool? ?? false,
+    );
+  }
+}
+
+class BriefcaseApplyError {
+  const BriefcaseApplyError({
+    required this.relativePath,
+    required this.message,
+  });
+
+  final String relativePath;
+  final String message;
+
+  factory BriefcaseApplyError.fromJson(Map<String, dynamic> json) {
+    return BriefcaseApplyError(
+      relativePath: json['relativePath'] as String? ?? '',
+      message: json['message'] as String? ?? '',
+    );
+  }
+}
+
+/// 同步执行结果。
+class BriefcaseApplyResult {
+  const BriefcaseApplyResult({
+    required this.succeeded,
+    required this.failed,
+    required this.errors,
+    required this.binding,
+  });
+
+  final int succeeded;
+  final int failed;
+  final List<BriefcaseApplyError> errors;
+  final BriefcaseBinding? binding;
+
+  bool get hasFailures => failed > 0;
+
+  factory BriefcaseApplyResult.fromJson(Map<String, dynamic> json) {
+    final raw = json['errors'] as List? ?? const [];
+    final bindingRaw = json['binding'];
+    return BriefcaseApplyResult(
+      succeeded: (json['succeeded'] as num?)?.toInt() ?? 0,
+      failed: (json['failed'] as num?)?.toInt() ?? 0,
+      errors: raw
+          .map(
+            (e) => BriefcaseApplyError.fromJson(
+              (e as Map).cast<String, dynamic>(),
+            ),
+          )
+          .toList(),
+      binding: bindingRaw is Map
+          ? BriefcaseBinding.fromJson(bindingRaw.cast<String, dynamic>())
+          : null,
+    );
+  }
+}
+
+/// 当前公文包扫描 / 同步进度。
+class BriefcaseProgress {
+  const BriefcaseProgress({
+    required this.active,
+    required this.stage,
+    required this.files,
+    required this.bytes,
+    required this.currentPath,
+  });
+
+  final bool active;
+  final String stage;
+  final int files;
+  final int bytes;
+  final String currentPath;
+
+  static const idle = BriefcaseProgress(
+    active: false,
+    stage: '',
+    files: 0,
+    bytes: 0,
+    currentPath: '',
+  );
+
+  factory BriefcaseProgress.fromJson(Map<String, dynamic> json) {
+    return BriefcaseProgress(
+      active: json['active'] as bool? ?? false,
+      stage: json['stage'] as String? ?? '',
+      files: (json['files'] as num?)?.toInt() ?? 0,
+      bytes: (json['bytes'] as num?)?.toInt() ?? 0,
+      currentPath: json['currentPath'] as String? ?? '',
+    );
+  }
+}

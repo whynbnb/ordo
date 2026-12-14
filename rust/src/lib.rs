@@ -9,6 +9,7 @@ mod analyze;
 pub mod api;
 mod archive;
 mod atomic;
+mod briefcase;
 mod cleanup;
 mod crash;
 mod favorites;
@@ -1226,6 +1227,136 @@ pub unsafe extern "C" fn ordo_analyze(root: *const c_char, job_id: u64) -> *mut 
         }
         Err(e) => err(e),
     })
+}
+
+// ---------------------------------------------------------------------------
+// 导出函数：公文包（Ordoa Briefcase v1）
+// ---------------------------------------------------------------------------
+
+/// 读取本机公文包设备信息与绑定列表。
+#[no_mangle]
+pub extern "C" fn ordo_briefcase_state() -> *mut c_char {
+    guard(|| result(briefcase::state()))
+}
+
+/// 创建或打开公文包并绑定工作文件夹。
+///
+/// # Safety
+/// 边界指针均为合法 C 字符串；`exclusions` 为 JSON 字符串数组。
+#[no_mangle]
+pub unsafe extern "C" fn ordo_briefcase_bind(
+    briefcase_path: *const c_char,
+    workspace_path: *const c_char,
+    name: *const c_char,
+    exclusions: *const c_char,
+    bind_existing: bool,
+) -> *mut c_char {
+    guard(|| {
+        match (
+            read_str(briefcase_path),
+            read_str(workspace_path),
+            read_str(name),
+            read_str(exclusions),
+        ) {
+            (Ok(bp), Ok(wp), Ok(name), Ok(exclusions)) => {
+                match serde_json::from_str::<Vec<String>>(&exclusions) {
+                    Ok(patterns) => result(briefcase::bind(
+                        &bp,
+                        &wp,
+                        &name,
+                        &patterns,
+                        bind_existing,
+                    )),
+                    Err(e) => err(format!("排除规则无效：{e}")),
+                }
+            }
+            (Err(e), _, _, _) | (_, Err(e), _, _) | (_, _, Err(e), _) | (_, _, _, Err(e)) => {
+                err(e)
+            }
+        }
+    })
+}
+
+/// 移除本机公文包绑定（不删除任何文件）。
+///
+/// # Safety
+/// 边界指针为合法 C 字符串。
+#[no_mangle]
+pub unsafe extern "C" fn ordo_briefcase_remove(id: *const c_char) -> *mut c_char {
+    guard(|| match read_str(id) {
+        Ok(id) => result(briefcase::remove_binding(&id)),
+        Err(e) => err(e),
+    })
+}
+
+/// 修改绑定的冲突处理策略。
+///
+/// # Safety
+/// 边界指针为合法 C 字符串。
+#[no_mangle]
+pub unsafe extern "C" fn ordo_briefcase_set_policy(
+    id: *const c_char,
+    policy: *const c_char,
+) -> *mut c_char {
+    guard(|| match (read_str(id), read_str(policy)) {
+        (Ok(id), Ok(policy)) => result(briefcase::set_policy(&id, &policy)),
+        (Err(e), _) | (_, Err(e)) => err(e),
+    })
+}
+
+/// 更新公文包配置文件中的排除规则。
+///
+/// # Safety
+/// 边界指针为合法 C 字符串；`patterns` 为 JSON 字符串数组。
+#[no_mangle]
+pub unsafe extern "C" fn ordo_briefcase_set_exclusions(
+    id: *const c_char,
+    patterns: *const c_char,
+) -> *mut c_char {
+    guard(|| match (read_str(id), read_str(patterns)) {
+        (Ok(id), Ok(patterns)) => match serde_json::from_str::<Vec<String>>(&patterns) {
+            Ok(list) => result(briefcase::set_exclusions(&id, &list)),
+            Err(e) => err(format!("排除规则无效：{e}")),
+        },
+        (Err(e), _) | (_, Err(e)) => err(e),
+    })
+}
+
+/// 扫描工作文件夹与公文包并生成同步计划。
+///
+/// # Safety
+/// 边界指针为合法 C 字符串。
+#[no_mangle]
+pub unsafe extern "C" fn ordo_briefcase_plan(
+    id: *const c_char,
+    job_id: u64,
+) -> *mut c_char {
+    guard(|| match read_str(id) {
+        Ok(id) => result(briefcase::plan(&id, job_id)),
+        Err(e) => err(e),
+    })
+}
+
+/// 执行同步计划并更新本机基线。
+///
+/// # Safety
+/// 边界指针为合法 C 字符串；`plan` 为 `ordo_briefcase_plan` 返回的 JSON。
+#[no_mangle]
+pub unsafe extern "C" fn ordo_briefcase_apply(
+    id: *const c_char,
+    plan: *const c_char,
+    job_id: u64,
+) -> *mut c_char {
+    guard(|| match (read_str(id), read_str(plan)) {
+        (Ok(id), Ok(plan)) => result(briefcase::apply(&id, &plan, job_id)),
+        (Err(e), _) | (_, Err(e)) => err(e),
+    })
+}
+
+/// 查询当前公文包扫描 / 同步进度。
+#[no_mangle]
+pub extern "C" fn ordo_briefcase_progress() -> *mut c_char {
+    guard(|| ok(briefcase::progress_json()))
 }
 
 #[cfg(test)]

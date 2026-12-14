@@ -35,6 +35,7 @@
 
 - [功能特性](docs/features.md) —— 功能说明、注意事项与限制（中文 / English）
 - [架构](docs/architecture.md) —— 项目结构、远程 URI 与版本号（中文 / English）
+- [公文包](docs/briefcase.md) —— Ordoa 公文包 v1 兼容实现与实现状态（中文 / English）
 - [构建与测试](docs/build.md) —— 环境要求、构建命令与测试（中文 / English）
 
 ## 许可证

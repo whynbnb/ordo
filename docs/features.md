@@ -29,6 +29,10 @@
 **Storage analysis**
 - Usage by category, largest files, duplicate detection, smart cleanup (empty files / folders, temp files) and storage trend.
 
+**Briefcase** (compatible with Ordoa desktop Briefcase v1)
+- Synchronize a workspace folder with an ordinary folder on a USB drive, NAS or another disk using three-way SHA-256 content comparison; deletions propagate and it is not a backup.
+- Create or open an existing briefcase, bind local folders or the current remote folder, edit exclusions stored in the hidden `.ordoa-briefcase.json`, choose a conflict policy (keep both by default, prefer local, prefer briefcase), preview the plan, rescan, sync, cancel and remove a binding. See [Briefcase implementation status](briefcase.md).
+
 **Remote locations** (WebDAV / FTP / SFTP / SMB — all implemented in Rust)
 - Connection management (add / edit / delete, test) with import / export and QR sharing.
 - Browse, create, rename and delete like local storage; copy / move between local and remote; remote recursive search by name.
@@ -62,6 +66,7 @@
 - Privileged modes are opt-in; the selected mode is remembered and Ordo tries to restore it on the next launch (it may need to be re-enabled if Root / Shizuku / ADB is unavailable). Root sees everything; Shizuku and ADB cannot read other apps' `/data/data`. Deleting inside privileged folders skips the recycle bin, and archive operations are not supported inside privileged folders yet.
 - On some devices that do not expose a USB volume's underlying path to apps, the volume is still listed and marked "access not granted" instead of being hidden (a system limitation).
 - SFTP records the server host key on first connection and refuses to connect if it changes later.
+- Briefcase v1 synchronizes regular files only and has no cross-device lock; do not sync the same briefcase on two devices at the same time. Local-to-local and remote-to-local copies stream; remote uploads still use the existing buffered remote I/O paths. See [Briefcase implementation status](briefcase.md).
 
 ---
 
@@ -96,6 +101,10 @@
 **存储分析**
 - 分类占用、最大文件、重复文件检测、智能清理（空文件 / 空目录 / 临时文件）、存储趋势。
 
+**公文包**（与 Ordoa 桌面版公文包 v1 互通）
+- 在本地工作文件夹与 U 盘、NAS 或其它磁盘上的普通文件夹之间做 SHA-256 三方同步；删除会传播到另一侧，它不是备份。
+- 支持新建或打开已有公文包、绑定本地文件夹或当前位置的远程文件夹、编辑保存在隐藏文件 `.ordoa-briefcase.json` 中的排除规则、选择冲突策略（默认保留两者，也可本地优先或公文包优先）、预览计划、重新扫描、同步、取消与移除绑定。详见 [公文包实现状态](briefcase.md)。
+
 **远程位置**（WebDAV / FTP / SFTP / SMB，全部由 Rust 实现）
 - 连接管理（增删改、测试连接），支持导入 / 导出与二维码分享。
 - 与本地一致的浏览、新建、重命名、删除；本地与远程之间复制 / 移动；远程按名称递归搜索。
@@ -129,3 +138,4 @@
 - 高权限模式需手动开启；所选模式会被记住，下次启动时会自动尝试恢复（若 Root / Shizuku / ADB 不可用则需重新开启）。Root 可见全部文件；Shizuku 与 ADB **看不到**其它应用的 `/data/data`。在受保护目录中删除会跳过回收站，且受保护目录暂不支持压缩包操作。
 - 部分设备若未向应用开放 USB 卷的底层路径，仍会列出该卷并标注「未开放访问」，而不是直接隐藏（受系统限制）。
 - SFTP 首次连接会记录服务器主机密钥，之后密钥变化会拒绝连接。
+- 公文包 v1 只同步普通文件，且没有跨设备锁，请勿在多台设备上同时同步同一个公文包；本地到本地、远程到本地为流式复制，远程上传目前仍复用现有的缓冲远程读写路径。详见 [公文包实现状态](briefcase.md)。

@@ -231,4 +231,112 @@ void main() {
     expect(result.duplicates.length, 1);
     expect(result.duplicates.first.files.length, 2);
   });
+
+  test('公文包创建 / 扫描 / 同步 / 冲突 / 移除绑定', () async {
+    final root = Directory.systemTemp.createTempSync('ordo_briefcase_');
+    addTearDown(() => root.deleteSync(recursive: true));
+    final configDir = '${root.path}/config';
+    final briefcase = '${root.path}/usb';
+    final workspace = '${root.path}/workspace';
+    await service.createDir(briefcase);
+    await service.createDir(workspace);
+    await service.createDir('$briefcase/from-usb');
+    await service.writeText('$briefcase/from-usb/file.txt', 'briefcase data');
+    await service.writeText('$workspace/keep.txt', 'keep');
+    await service.writeText('$workspace/.env', 'secret');
+    await service.writeText('$workspace/skip.tmp', 'tmp');
+    service.configInit(configDir: configDir, cacheDir: '${root.path}/cache');
+
+    final binding = await service.briefcaseBind(
+      briefcasePath: briefcase,
+      workspacePath: workspace,
+      name: 'Test',
+      exclusions: ['*.tmp', 'cache/'],
+    );
+    expect(binding.briefcaseId, isNotEmpty);
+    expect(binding.name, 'Test');
+    expect(binding.briefcase.path, briefcase);
+    final state = await service.briefcaseState();
+    expect(state.deviceId, isNotEmpty);
+    expect(state.deviceShortId.length, 8);
+    expect(state.bindings.length, 1);
+
+    final configText = (await service.readText(
+      '$briefcase/.ordoa-briefcase.json',
+    )).content;
+    expect(configText, contains('"format": "ordoa-briefcase"'));
+    expect(configText.contains('node_modules/'), isFalse);
+
+    var plan = await service.briefcasePlan(binding.briefcaseId);
+    expect(plan.hasChanges, isTrue);
+    expect(plan.uploadCount, 2);
+    expect(plan.downloadCount, 1);
+    var result = await service.briefcaseApply(binding.briefcaseId, plan.planId);
+    expect(result.failed, 0);
+    expect(result.succeeded, 3);
+    expect((await service.readText('$briefcase/keep.txt')).content, 'keep');
+    expect((await service.readText('$briefcase/.env')).content, 'secret');
+    expect(
+      (await service.readText('$workspace/from-usb/file.txt')).content,
+      'briefcase data',
+    );
+    await expectLater(
+      service.stat('$briefcase/skip.tmp'),
+      throwsA(isA<Exception>()),
+    );
+
+    plan = await service.briefcasePlan(binding.briefcaseId);
+    expect(plan.hasChanges, isFalse);
+
+    // 两侧同时修改同一文件 → 默认保留两者并生成冲突副本。
+    await service.writeText('$workspace/keep.txt', 'local edit');
+    await service.writeText('$briefcase/keep.txt', 'briefcase edit');
+    plan = await service.briefcasePlan(binding.briefcaseId);
+    expect(plan.conflictCount, 1);
+    final conflict = plan.changes.single;
+    expect(conflict.conflictPath, isNotNull);
+    expect(conflict.conflictPath, startsWith('keep (ordoa-conflict-'));
+    result = await service.briefcaseApply(binding.briefcaseId, plan.planId);
+    expect(result.failed, 0);
+    expect(
+      (await service.readText('$workspace/keep.txt')).content,
+      'briefcase edit',
+    );
+    expect(
+      (await service.readText('$briefcase/keep.txt')).content,
+      'briefcase edit',
+    );
+    expect(
+      (await service.readText('$workspace/${conflict.conflictPath}')).content,
+      'local edit',
+    );
+    expect(
+      (await service.readText('$briefcase/${conflict.conflictPath}')).content,
+      'local edit',
+    );
+    plan = await service.briefcasePlan(binding.briefcaseId);
+    expect(plan.hasChanges, isFalse);
+
+    // 保存排除规则与修改策略（不会立即生效到当前计划，但会写入配置）。
+    await service.briefcaseSetExclusions(binding.briefcaseId, [
+      '*.tmp',
+      '*.log',
+    ]);
+    final configAfter = await service.briefcasePlan(binding.briefcaseId);
+    expect(configAfter.config.exclude, ['*.tmp', '*.log']);
+    final updatedPolicy = await service.briefcaseSetPolicy(
+      binding.briefcaseId,
+      BriefcaseConflictPolicy.preferBriefcase,
+    );
+    expect(
+      updatedPolicy.conflictPolicy,
+      BriefcaseConflictPolicy.preferBriefcase,
+    );
+
+    await service.briefcaseRemove(binding.briefcaseId);
+    expect((await service.briefcaseState()).bindings, isEmpty);
+    // 移除绑定不删除任何一侧文件。
+    expect((await service.stat('$briefcase/keep.txt')).isDir, isFalse);
+    expect((await service.stat('$workspace/keep.txt')).isDir, isFalse);
+  });
 }

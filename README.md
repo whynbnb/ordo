@@ -35,6 +35,7 @@ An Android file manager built with **Flutter + Rust**: the UI is drawn by Flutte
 
 - [Features](docs/features.md) — features, notes and limitations (English / 中文)
 - [Architecture](docs/architecture.md) — project layout, remote URIs and versioning (English / 中文)
+- [Briefcase](docs/briefcase.md) — Ordoa Briefcase v1 compatibility and implementation status (English / 中文)
 - [Build & test](docs/build.md) — requirements, build commands and tests (English / 中文)
 
 ## License

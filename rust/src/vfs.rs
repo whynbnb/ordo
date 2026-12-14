@@ -98,7 +98,7 @@ pub fn read(path: &str) -> Result<Vec<u8>, String> {
     }
 }
 
-fn read_prefix(path: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+pub(crate) fn read_prefix(path: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
     match remote::parse(path) {
         Some((_, id, inner)) => remote::read_prefix(&id, &inner, max_bytes),
         None => {

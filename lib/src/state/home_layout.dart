@@ -22,6 +22,7 @@ List<HomeTool> get homeTools => [
   HomeTool('cleanup', '智能清理', '空文件、空文件夹、临时 / 缓存文件'),
   HomeTool('trend', '存储趋势', '定期记录并比较目录用量变化'),
   HomeTool('vault', '隐私空间', '把文件移入应用私有目录隐藏'),
+  HomeTool('briefcase', '公文包', '在 U 盘、NAS 或不同磁盘之间同步文件夹'),
 ];
 
 /// 首页「常用」目录候选（按存储根下的目录名匹配）。
@@ -55,7 +56,19 @@ class HomeLayoutStore extends ChangeNotifier {
 
   Future<void> _load() async {
     await PrefsStore.instance.loadIfNeeded();
-    _tools = _decode(PrefsStore.instance.value('home_tools'), _defaultTools());
+    final storedTools = PrefsStore.instance.value('home_tools');
+    var tools = _decode(storedTools, _defaultTools());
+    if (storedTools != null &&
+        storedTools.isNotEmpty &&
+        !tools.contains('briefcase') &&
+        PrefsStore.instance.value('home_tools_briefcase') != '1') {
+      tools = [...tools, 'briefcase'];
+      await PrefsStore.instance.setValue('home_tools', jsonEncode(tools));
+    }
+    if (PrefsStore.instance.value('home_tools_briefcase') != '1') {
+      await PrefsStore.instance.setValue('home_tools_briefcase', '1');
+    }
+    _tools = tools;
     _quick = _decode(
       PrefsStore.instance.value('home_quick'),
       List.of(homeQuickCandidates),

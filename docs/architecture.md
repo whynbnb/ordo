@@ -33,6 +33,7 @@ rust/                     Rust core (cdylib)
   src/image_ops.rs        image rotation
   src/secure.rs           secure delete (overwrite then remove)
   src/vault.rs            private vault (move into app-private storage)
+  src/briefcase.rs        Ordoa Briefcase v1 (config, exclusions, three-way sync, local bindings)
   src/qr.rs               QR code PNG generation
   src/crash.rs            crash / error log persistence
   src/privileged.rs       high-privilege backend client (Root / Shizuku / ADB)
@@ -57,6 +58,8 @@ Remote locations are represented as URIs: `<scheme>://<connection-id>/path`, for
 
 Every native function returns either `{"ok":true,"data":...}` or
 `{"ok":false,"error":"..."}`; strings are allocated by Rust and freed by Dart.
+
+`rust/src/briefcase.rs` implements the portable Ordoa Briefcase v1 format and three-way sync (`ordo_briefcase_*` FFI exports), operating on local, remote and privileged paths through `vfs`; Dart's `BriefcaseScreen` only renders the plan and result. Its local bindings and baseline live in app-private `briefcases.json`, separate from the portable `.ordoa-briefcase.json` inside the briefcase folder. Compatibility details and maintenance status are tracked in [Briefcase implementation status](briefcase.md).
 
 ## Version
 
@@ -99,6 +102,7 @@ rust/                     Rust 核心（cdylib）
   src/image_ops.rs        图片旋转
   src/secure.rs           安全删除（覆盖写后删除）
   src/vault.rs            隐私空间（移入应用私有目录）
+  src/briefcase.rs        公文包（Ordoa Briefcase v1 配置、排除规则、三方同步与本机绑定）
   src/qr.rs               二维码 PNG 生成
   src/crash.rs            崩溃 / 错误日志持久化
   src/privileged.rs       高权限后端客户端（Root / Shizuku / ADB）
@@ -123,6 +127,8 @@ scripts/                  手动构建脚本
 
 所有原生函数的返回值都是 `{"ok":true,"data":...}` 或
 `{"ok":false,"error":"..."}`，字符串内存由 Rust 分配、Dart 释放。
+
+`rust/src/briefcase.rs` 实现可移植的 Ordoa 公文包 v1 格式与三方同步（`ordo_briefcase_*` FFI 导出），通过 `vfs` 操作本地、远程与高权限路径；Dart 侧 `BriefcaseScreen` 只负责展示计划与结果。本机绑定与基线保存在应用私有 `briefcases.json`，与公文包文件夹内可移植的 `.ordoa-briefcase.json` 分离。兼容性与维护状态见 [公文包实现状态](briefcase.md)。
 
 ## 版本号
 

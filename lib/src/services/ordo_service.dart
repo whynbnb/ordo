@@ -332,6 +332,81 @@ class OrdoService {
     return DeleteResult.fromJson((data as Map).cast<String, dynamic>());
   }
 
+  // -------------------------------------------------------------------------
+  // 公文包（与 Ordoa 桌面版公文包 v1 互通）
+  // -------------------------------------------------------------------------
+
+  Future<BriefcaseLocalState> briefcaseState() async {
+    final data = _direct('briefcaseState');
+    return BriefcaseLocalState.fromJson((data as Map).cast<String, dynamic>());
+  }
+
+  Future<BriefcaseBinding> briefcaseBind({
+    required String briefcasePath,
+    required String workspacePath,
+    required String name,
+    required List<String> exclusions,
+    bool bindExisting = false,
+  }) async {
+    final data = await _background('briefcaseBind', [
+      briefcasePath,
+      workspacePath,
+      name,
+      jsonEncode(exclusions),
+      bindExisting,
+    ]);
+    return BriefcaseBinding.fromJson((data as Map).cast<String, dynamic>());
+  }
+
+  Future<void> briefcaseRemove(String briefcaseId) async {
+    await _background('briefcaseRemove', [briefcaseId]);
+  }
+
+  Future<BriefcaseBinding> briefcaseSetPolicy(
+    String briefcaseId,
+    BriefcaseConflictPolicy policy,
+  ) async {
+    final data = _direct('briefcaseSetPolicy', [briefcaseId, policy.wire]);
+    return BriefcaseBinding.fromJson((data as Map).cast<String, dynamic>());
+  }
+
+  Future<Map<String, dynamic>> briefcaseSetExclusions(
+    String briefcaseId,
+    List<String> patterns,
+  ) async {
+    final data = await _background('briefcaseSetExclusions', [
+      briefcaseId,
+      jsonEncode(patterns),
+    ]);
+    return (data as Map).cast<String, dynamic>();
+  }
+
+  Future<BriefcasePlan> briefcasePlan(
+    String briefcaseId, {
+    int jobId = 0,
+  }) async {
+    final data = await _background('briefcasePlan', [briefcaseId, jobId]);
+    return BriefcasePlan.fromJson((data as Map).cast<String, dynamic>());
+  }
+
+  Future<BriefcaseApplyResult> briefcaseApply(
+    String briefcaseId,
+    int planId, {
+    int jobId = 0,
+  }) async {
+    final data = await _background('briefcaseApply', [
+      briefcaseId,
+      jsonEncode({'planId': planId}),
+      jobId,
+    ]);
+    return BriefcaseApplyResult.fromJson((data as Map).cast<String, dynamic>());
+  }
+
+  BriefcaseProgress briefcaseProgress() {
+    final data = _direct('briefcaseProgress');
+    return BriefcaseProgress.fromJson((data as Map).cast<String, dynamic>());
+  }
+
   /// 追加一条崩溃 / 错误日志（由 Dart 错误处理调用）。
   Future<void> crashAppend(String text) async {
     try {

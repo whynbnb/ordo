@@ -91,4 +91,54 @@ void main() {
       expect(isRemotePath('content://media/1'), isFalse);
     });
   });
+
+  group('briefcase models', () {
+    test('parses bindings, policies and plans', () {
+      expect(
+        parseBriefcaseConflictPolicy('preferBriefcase'),
+        BriefcaseConflictPolicy.preferBriefcase,
+      );
+      expect(
+        parseBriefcaseConflictPolicy('1'),
+        BriefcaseConflictPolicy.preferLocal,
+      );
+      final plan = BriefcasePlan.fromJson({
+        'planId': 7,
+        'briefcaseId': 'id-1',
+        'binding': {
+          'briefcaseId': 'id-1',
+          'name': 'USB',
+          'briefcase': {'kind': 'local', 'path': '/usb'},
+          'workspace': {'kind': 'local', 'path': '/work'},
+          'lastSyncAt': '2026-12-14T12:34:56Z',
+          'conflictPolicy': 'keepBoth',
+        },
+        'config': {
+          'format': 'ordoa-briefcase',
+          'version': 1,
+          'id': 'id-1',
+          'exclude': ['*.tmp'],
+        },
+        'changes': [
+          {
+            'relativePath': 'a.txt',
+            'kind': 'conflictKeepBoth',
+            'localHash': 'a',
+            'briefcaseHash': 'b',
+            'conflictPath': 'a (ordoa-conflict-1-20261214-123456).txt',
+          },
+        ],
+        'uploadCount': 0,
+        'downloadCount': 0,
+        'deleteCount': 0,
+        'conflictCount': 1,
+        'hasChanges': true,
+      });
+      expect(plan.planId, 7);
+      expect(plan.binding.conflictPolicy, BriefcaseConflictPolicy.keepBoth);
+      expect(plan.config.exclude, ['*.tmp']);
+      expect(plan.changes.single.isConflict, isTrue);
+      expect(plan.conflictCount, 1);
+    });
+  });
 }

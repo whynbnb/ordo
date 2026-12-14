@@ -20,6 +20,7 @@ import 'directory_picker.dart';
 import 'drop_overlay.dart';
 import 'file_picker.dart';
 import 'analyzer_screen.dart';
+import 'briefcase_screen.dart';
 import 'cleanup_screen.dart';
 import 'trend_screen.dart';
 import 'vault_screen.dart';
@@ -345,6 +346,7 @@ class _HomeScreenState extends State<HomeScreen>
     'cleanup' => Icons.cleaning_services_rounded,
     'trend' => Icons.show_chart_rounded,
     'vault' => Icons.lock_outline_rounded,
+    'briefcase' => Icons.work_outline_rounded,
     _ => Icons.widgets_outlined,
   };
 
@@ -383,6 +385,10 @@ class _HomeScreenState extends State<HomeScreen>
       case 'vault':
         Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const VaultScreen()),
+        );
+      case 'briefcase':
+        Navigator.of(context).push(
+          MaterialPageRoute<void>(builder: (_) => const BriefcaseScreen()),
         );
     }
   }
