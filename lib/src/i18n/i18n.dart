@@ -164,6 +164,10 @@ const Map<String, String> enTranslations = {
   '反选': 'Invert selection',
   '发现 {p0} 个可清理项目': 'Found {p0} cleanable items',
   '操作失败': 'Operation failed',
+  '放弃': 'Discard',
+  '放弃修改？': 'Discard changes?',
+  '当前修改尚未保存，返回将丢失这些修改。':
+      'Your changes are not saved yet. Going back will lose them.',
   '取消': 'Cancel',
   '取消全选': 'Deselect all',
   '取消收藏': 'Remove bookmark',

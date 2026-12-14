@@ -42,6 +42,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
   TextContent? _text;
   final TextEditingController _controller = TextEditingController();
   bool _editMode = false;
+  bool _dirty = false;
   bool _saving = false;
 
   int _durationMs = 0;
@@ -241,7 +242,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   void _cancelEdit() {
     _controller.text = _text?.content ?? '';
-    setState(() => _editMode = false);
+    setState(() {
+      _editMode = false;
+      _dirty = false;
+    });
   }
 
   Future<void> _save() async {
@@ -259,6 +263,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
           size: entry.size,
         );
         _editMode = false;
+        _dirty = false;
         _saving = false;
       });
       _snack(tr('已保存'));
@@ -279,16 +284,30 @@ class _ViewerScreenState extends State<ViewerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    return Scaffold(
-      appBar: AppBar(
-        title: Text(
-          widget.entry.name,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
+    return PopScope(
+      canPop: !_dirty,
+      onPopInvokedWithResult: (didPop, result) async {
+        if (didPop || !_dirty) return;
+        final discard = await showConfirmDialog(
+          context,
+          title: tr('放弃修改？'),
+          message: tr('当前修改尚未保存，返回将丢失这些修改。'),
+          confirmLabel: tr('放弃'),
+          destructive: true,
+        );
+        if (discard && mounted) Navigator.of(context).pop();
+      },
+      child: Scaffold(
+        appBar: AppBar(
+          title: Text(
+            widget.entry.name,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          actions: _buildActions(context),
         ),
-        actions: _buildActions(context),
+        body: _buildBody(context),
       ),
-      body: _buildBody(context),
     );
   }
 
@@ -409,8 +428,17 @@ class _ViewerScreenState extends State<ViewerScreen> {
     final toTrash = await confirmDelete(context, 1, allowTrash: allowTrash);
     if (toTrash == null || !mounted) return;
     try {
-      await _service.delete([entry.path], toTrash: toTrash);
-      if (mounted) Navigator.of(context).pop();
+      final result = await _service.delete([entry.path], toTrash: toTrash);
+      if (!mounted) return;
+      if (result.deleted == 0 && result.trashed == 0) {
+        _snack(
+          result.errors.isNotEmpty
+              ? trError(result.errors.first)
+              : tr('删除失败'),
+        );
+        return;
+      }
+      Navigator.of(context).pop();
     } catch (error) {
       _snack('$error');
     }
@@ -673,6 +701,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
           maxLines: null,
           expands: true,
           textAlignVertical: TextAlignVertical.top,
+          onChanged: (value) {
+            final dirty = value != (text.content);
+            if (dirty != _dirty) setState(() => _dirty = dirty);
+          },
           style: const TextStyle(
             fontFamily: 'monospace',
             fontSize: 13,

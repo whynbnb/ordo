@@ -1355,14 +1355,15 @@ class _BrowserScreenState extends State<BrowserScreen>
                 ListTile(
                   leading: const Icon(Icons.text_snippet_outlined),
                   title: Text(tr('以文本方式打开')),
-                  onTap: () {
+                  onTap: () async {
                     Navigator.pop(sheetContext);
-                    Navigator.of(context).push(
+                    await Navigator.of(context).push(
                       MaterialPageRoute<void>(
                         builder: (_) =>
                             ViewerScreen(entry: entry, forceText: true),
                       ),
                     );
+                    if (mounted) await _controller.refresh();
                   },
                 ),
               ListTile(
