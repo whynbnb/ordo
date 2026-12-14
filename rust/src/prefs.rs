@@ -5,6 +5,9 @@
 
 use serde_json::{Map, Value};
 use std::path::PathBuf;
+use std::sync::Mutex;
+
+static STATE_LOCK: Mutex<()> = Mutex::new(());
 
 fn file() -> Option<PathBuf> {
     crate::remote::config_dir().map(|dir| dir.join("ordo_prefs.json"))
@@ -41,6 +44,7 @@ pub fn all() -> Value {
 
 /// 写入一个偏好项。
 pub fn set(key: &str, value: &str) -> Result<(), String> {
+    let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut map = load_map();
     map.insert(key.to_string(), Value::String(value.to_string()));
     save_map(&map)
@@ -48,6 +52,7 @@ pub fn set(key: &str, value: &str) -> Result<(), String> {
 
 /// 删除一个偏好项（不存在时也视为成功）。
 pub fn remove(key: &str) -> Result<(), String> {
+    let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut map = load_map();
     if map.remove(key).is_none() {
         return Ok(());

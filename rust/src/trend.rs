@@ -4,6 +4,9 @@ use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::Mutex;
+
+static STATE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Snapshot {
@@ -76,6 +79,7 @@ fn now_secs() -> i64 {
 
 /// 立即测量并记录一次快照，返回最新快照与全部历史。
 pub fn record(root: &str) -> Result<Value, String> {
+    let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let (bytes, files) = measure(root)?;
     let snapshot = Snapshot {
         time: now_secs(),

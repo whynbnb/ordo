@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
 static COUNTER: AtomicU64 = AtomicU64::new(0);
+static STATE_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct TrashEntry {
@@ -74,6 +75,7 @@ pub fn list() -> Vec<TrashEntry> {
 
 /// 删除一组路径；`to_trash` 为真时本地文件移入回收站。
 pub fn delete(paths: &[String], to_trash: bool) -> Value {
+    let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut deleted = 0u64;
     let mut trashed = 0u64;
     let mut errors: Vec<String> = Vec::new();
@@ -134,10 +136,20 @@ fn trash_one(path: &str) -> Result<(), String> {
         is_dir,
         size,
     });
-    write_index(&index)
+    if let Err(error) = write_index(&index) {
+        // 写入索引失败时尽量把文件搬回原处，避免出现不可见且无法恢复的孤儿条目。
+        if std::fs::rename(&dest, source).is_err() {
+            if crate::server::fsutil::copy_path(&dest, source).is_ok() {
+                let _ = crate::server::fsutil::remove_path(&dest);
+            }
+        }
+        return Err(error);
+    }
+    Ok(())
 }
 
 pub fn restore(ids: &[String]) -> Value {
+    let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut restored = 0u64;
     let mut errors: Vec<String> = Vec::new();
     let Some(items) = items_dir() else {
@@ -189,6 +201,7 @@ pub fn restore(ids: &[String]) -> Value {
 
 /// 从回收站彻底删除若干条目（不恢复）。
 pub fn remove(ids: &[String]) -> Value {
+    let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut removed = 0u64;
     let mut errors: Vec<String> = Vec::new();
     let Some(items) = items_dir() else {
@@ -215,6 +228,7 @@ pub fn remove(ids: &[String]) -> Value {
 }
 
 pub fn empty() -> Value {
+    let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let mut removed = 0u64;
     if let Some(items) = items_dir() {
         if let Ok(reader) = std::fs::read_dir(&items) {

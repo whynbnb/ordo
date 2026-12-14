@@ -1,6 +1,9 @@
 //! 收藏夹（书签）：把常用文件夹固定到主页，配置持久化到应用私有目录。
 
 use serde::{Deserialize, Serialize};
+use std::sync::Mutex;
+
+static STATE_LOCK: Mutex<()> = Mutex::new(());
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct Favorite {
@@ -35,6 +38,7 @@ fn save(items: &[Favorite]) -> Result<(), String> {
 }
 
 pub fn add(name: &str, path: &str) -> Result<Vec<Favorite>, String> {
+    let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = path.trim();
     if path.is_empty() {
         return Err("路径为空".into());
@@ -65,6 +69,7 @@ pub fn add(name: &str, path: &str) -> Result<Vec<Favorite>, String> {
 }
 
 pub fn remove(path: &str) -> Result<Vec<Favorite>, String> {
+    let _guard = STATE_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     let path = path.trim();
     let mut items = list();
     items.retain(|favorite| favorite.path != path);
