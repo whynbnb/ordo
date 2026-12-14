@@ -6,7 +6,7 @@ import 'package:flutter/material.dart';
 import '../i18n/locale_store.dart';
 import '../services/ordo_service.dart';
 import '../services/platform_service.dart';
-import '../state/navigation.dart';
+import '../state/app_lock.dart';
 import '../state/prefs_store.dart';
 import '../state/privilege_store.dart';
 import '../state/recent_store.dart';
@@ -32,9 +32,7 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
   String? _version;
 
   bool _bootstrapped = false;
-  bool _lockEnabled = false;
-  bool _unlocked = true;
-  bool _authInFlight = false;
+  bool _afterPermissionStarted = false;
 
   @override
   void initState() {
@@ -51,19 +49,10 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.paused) {
-      if (_bootstrapped && _lockEnabled) {
-        setState(() => _unlocked = false);
-      }
-      return;
-    }
-    if (state == AppLifecycleState.resumed) {
-      if (!_permissionGranted && _coreError == null) {
-        _refreshPermission();
-      }
-      if (_bootstrapped && _lockEnabled && !_unlocked) {
-        _unlock();
-      }
+    if (state == AppLifecycleState.resumed &&
+        !_permissionGranted &&
+        _coreError == null) {
+      unawaited(_refreshPermission());
     }
   }
 
@@ -71,22 +60,17 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
     setState(() {
       _checking = true;
       _coreError = null;
+      _afterPermissionStarted = false;
     });
 
     try {
       final info = await OrdoService.instance.ping();
       _version = info['version']?.toString();
-    } catch (error) {
-      if (!mounted) return;
-      setState(() {
-        _checking = false;
-        _coreError = '$error';
-      });
-      return;
-    }
 
-    final paths = await PlatformService.appPaths();
-    if (paths != null) {
+      final paths = await PlatformService.appPaths();
+      if (paths == null) {
+        throw StateError('无法获取应用目录');
+      }
       OrdoService.instance.configInit(
         configDir: paths.filesDir,
         cacheDir: paths.cacheDir,
@@ -98,63 +82,53 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
       await SessionStore.instance.load();
       await AppSettings.instance.load();
       await ViewStore.instance.loadIfNeeded();
+      await PrefsStore.instance.loadIfNeeded();
+      await RecentStore.instance.loadIfNeeded();
+      AppLockController.instance.load();
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _checking = false;
+        _coreError = trError('$error');
+      });
+      return;
     }
 
     final granted = await _hasPermission();
-    await PrefsStore.instance.loadIfNeeded();
-    await RecentStore.instance.loadIfNeeded();
-    final lockEnabled = PrefsStore.instance.value('app_lock') == '1';
     if (!mounted) return;
     setState(() {
       _checking = false;
       _permissionGranted = granted;
-      _lockEnabled = lockEnabled;
-      if (lockEnabled) _unlocked = false;
       _bootstrapped = true;
     });
     // 恢复上次启用的高权限模式（辅助进程可能已随系统重启消失）。
     unawaited(PrivilegeStore.instance.restore());
+    if (AppLockController.instance.enabled) {
+      unawaited(AppLockController.instance.authenticate());
+    }
     if (granted) {
-      if (lockEnabled) {
-        await _unlock();
-      } else {
-        await _openStartupShortcut();
-      }
+      unawaited(_afterPermissionGranted());
     }
   }
 
-  /// 请求设备锁屏凭证解锁；无凭证时直接放行，避免把自己锁在外面。
-  Future<void> _unlock() async {
-    if (_authInFlight) return;
-    _authInFlight = true;
-    try {
-      final available = await PlatformService.lockAvailable();
-      if (!available) {
-        if (mounted) setState(() => _unlocked = true);
-      } else {
-        final ok = await PlatformService.authenticate();
-        if (!mounted) return;
-        setState(() => _unlocked = ok);
-      }
-      if (_unlocked) await _openStartupShortcut();
-    } finally {
-      _authInFlight = false;
-    }
-  }
-
-  /// 处理桌面快捷方式冷启动带来的路径。
-  Future<void> _openStartupShortcut() async {
+  /// 权限就绪后处理快捷方式冷启动路径（锁定时由 AppLockController 排队）。
+  Future<void> _afterPermissionGranted() async {
+    if (_afterPermissionStarted) return;
+    _afterPermissionStarted = true;
     final path = await PlatformService.consumeStartupPath();
     if (path == null || path.isEmpty) return;
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      openPathFromShortcut(path);
-    });
+    AppLockController.instance.handleExternalPath(path);
   }
 
   Future<void> _refreshPermission() async {
     final granted = await _hasPermission();
     if (!mounted) return;
+    final wasGranted = _permissionGranted;
     setState(() => _permissionGranted = granted);
+    if (granted && !wasGranted && _bootstrapped) {
+      _afterPermissionStarted = false;
+      await _afterPermissionGranted();
+    }
   }
 
   Future<bool> _hasPermission() async {
@@ -167,58 +141,20 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
     await _refreshPermission();
   }
 
+  Future<void> _retryBootstrap() => _bootstrap();
+
   @override
   Widget build(BuildContext context) {
     if (_checking) {
       return const Scaffold(body: Center(child: CircularProgressIndicator()));
     }
     if (_coreError != null) {
-      return _CoreErrorScreen(message: _coreError!, onRetry: _bootstrap);
+      return _CoreErrorScreen(message: _coreError!, onRetry: _retryBootstrap);
     }
     if (!_permissionGranted) {
       return _PermissionScreen(onRequest: _request);
     }
-    if (_lockEnabled && !_unlocked) {
-      return _LockScreen(onUnlock: _unlock);
-    }
     return HomeScreen(version: _version);
-  }
-}
-
-class _LockScreen extends StatelessWidget {
-  const _LockScreen({required this.onUnlock});
-
-  final VoidCallback onUnlock;
-
-  @override
-  Widget build(BuildContext context) {
-    final scheme = Theme.of(context).colorScheme;
-    return Scaffold(
-      body: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(Icons.lock_rounded, size: 56, color: scheme.primary),
-              const SizedBox(height: 16),
-              Text(tr('安序已锁定'), style: Theme.of(context).textTheme.titleLarge),
-              const SizedBox(height: 8),
-              Text(
-                tr('使用设备锁屏凭证解锁。'),
-                style: TextStyle(color: scheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 24),
-              FilledButton.icon(
-                onPressed: onUnlock,
-                icon: const Icon(Icons.lock_open_rounded),
-                label: Text(tr('解锁')),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
   }
 }
 
