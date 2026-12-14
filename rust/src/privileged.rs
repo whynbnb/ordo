@@ -117,6 +117,9 @@ fn read_frame(stream: &mut TcpStream) -> Result<Value, String> {
 
 fn write_frame(stream: &mut TcpStream, value: &Value) -> Result<(), String> {
     let bytes = serde_json::to_vec(value).map_err(|e| format!("序列化失败：{e}"))?;
+    if bytes.len() > MAX_FRAME {
+        return Err("高权限服务请求过大".into());
+    }
     stream
         .write_all(&(bytes.len() as u32).to_be_bytes())
         .map_err(|e| format!("发送高权限服务请求失败：{e}"))?;
@@ -134,6 +137,8 @@ fn call(op: &str, params: Value) -> Result<Value, String> {
     let mut stream = TcpStream::connect_timeout(&address, Duration::from_secs(4))
         .map_err(|e| format!("连接高权限服务失败：{e}"))?;
     stream.set_nodelay(true).ok();
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(120)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(120)));
 
     write_frame(&mut stream, &json!({ "token": cfg.token }))?;
     let ack = read_frame(&mut stream)?;
@@ -203,6 +208,13 @@ pub fn should_route(path: &str) -> bool {
         return false;
     }
     if crate::remote::is_remote(path) {
+        return false;
+    }
+    // 含 `..` 等未规范化路径不进入特权后端，避免绕过受保护路径判定。
+    if path
+        .split('/')
+        .any(|segment| segment == ".." || segment == "." || segment.contains('\0'))
+    {
         return false;
     }
     if is_scoped_restricted(path) {

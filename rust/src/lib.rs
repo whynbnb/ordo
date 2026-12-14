@@ -712,7 +712,15 @@ pub unsafe extern "C" fn ordo_import_fd(
 ) -> *mut c_char {
     guard(|| match (read_str(dest_dir), read_str(name)) {
         (Ok(dir), Ok(name)) => result(importer::import_fd(fd, &dir, &name)),
-        (Err(e), _) | (_, Err(e)) => err(e),
+        (Err(e), _) | (_, Err(e)) => {
+            // 参数解析失败也必须在移交所有权后关闭 fd。
+            if fd >= 0 {
+                unsafe {
+                    libc::close(fd);
+                }
+            }
+            err(e)
+        }
     })
 }
 

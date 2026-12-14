@@ -16,8 +16,13 @@ use serde::Serialize;
 use serde_json::{json, Value};
 use std::io::{BufRead, Read, Write};
 use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::Arc;
+use std::time::Duration;
 
 const MAX_FRAME: usize = 512 * 1024 * 1024;
+const MAX_AUTH_FRAME: usize = 16 * 1024;
+const MAX_CONNECTIONS: usize = 32;
 
 fn main() {
     let mut token = String::new();
@@ -52,12 +57,27 @@ fn main() {
     println!("ORDO_PRIVD {port}");
     let _ = std::io::stdout().flush();
 
+    // 父进程退出后标准输入会关闭（EOF），辅助进程随之退出，避免残留监听。
+    std::thread::spawn(|| {
+        let mut sink = [0u8; 64];
+        let _ = std::io::stdin().read(&mut sink);
+        std::process::exit(0);
+    });
+
+    let active = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
         match stream {
             Ok(stream) => {
+                if active.load(Ordering::Relaxed) >= MAX_CONNECTIONS {
+                    drop(stream);
+                    continue;
+                }
+                active.fetch_add(1, Ordering::Relaxed);
                 let token = token.clone();
+                let active = active.clone();
                 std::thread::spawn(move || {
                     let _ = handle(stream, &token);
+                    active.fetch_sub(1, Ordering::Relaxed);
                 });
             }
             Err(_) => continue,
@@ -65,11 +85,11 @@ fn main() {
     }
 }
 
-fn read_frame(stream: &mut TcpStream) -> std::io::Result<Value> {
+fn read_frame(stream: &mut TcpStream, max_len: usize) -> std::io::Result<Value> {
     let mut len_bytes = [0u8; 4];
     stream.read_exact(&mut len_bytes)?;
     let len = u32::from_be_bytes(len_bytes) as usize;
-    if len > MAX_FRAME {
+    if len > max_len {
         return Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,
             "frame too large",
@@ -89,15 +109,27 @@ fn write_frame(stream: &mut TcpStream, value: &Value) -> std::io::Result<()> {
 }
 
 fn handle(mut stream: TcpStream, token: &str) -> std::io::Result<()> {
-    let first = read_frame(&mut stream)?;
-    if first["token"].as_str() != Some(token) {
+    // 鉴权前限制帧大小与等待时间，防止未授权连接耗尽资源。
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(10)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
+    let first = read_frame(&mut stream, MAX_AUTH_FRAME)?;
+    let provided = first["token"].as_str().unwrap_or("");
+    let valid = provided.len() == token.len()
+        && provided
+            .bytes()
+            .zip(token.bytes())
+            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
+            == 0;
+    if !valid {
         let _ = write_frame(&mut stream, &json!({ "ok": false, "error": "unauthorized" }));
         return Ok(());
     }
     write_frame(&mut stream, &json!({ "ok": true }))?;
+    let _ = stream.set_read_timeout(Some(Duration::from_secs(600)));
+    let _ = stream.set_write_timeout(Some(Duration::from_secs(600)));
 
     loop {
-        let request = match read_frame(&mut stream) {
+        let request = match read_frame(&mut stream, MAX_FRAME) {
             Ok(value) => value,
             Err(_) => return Ok(()),
         };

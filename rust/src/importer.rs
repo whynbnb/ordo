@@ -17,9 +17,11 @@ pub fn import_fd(fd: i32, dest_dir: &str, name: &str) -> Result<FileEntry, Strin
     if fd < 0 {
         return Err("无效的文件描述符".into());
     }
+    // 尽早接管 fd 的所有权：无论后续校验或写入是否失败，File 析构都会关闭它。
+    let mut source = unsafe { std::fs::File::from_raw_fd(fd) };
     let safe = sanitize(name);
     if crate::remote::is_remote(dest_dir) {
-        return import_fd_remote(fd, dest_dir, &safe);
+        return import_fd_remote(source, dest_dir, &safe);
     }
     let dir = Path::new(dest_dir);
     if !dir.is_dir() {
@@ -27,20 +29,26 @@ pub fn import_fd(fd: i32, dest_dir: &str, name: &str) -> Result<FileEntry, Strin
     }
 
     let dest = unique_path(dir, &safe);
-    // 接管 fd 的所有权：出错时 File 析构也会关闭它。
-    let mut source = unsafe { std::fs::File::from_raw_fd(fd) };
-    let mut output = std::fs::File::create(&dest).map_err(|e| format!("创建文件失败：{e}"))?;
-    std::io::copy(&mut source, &mut output).map_err(|e| format!("写入失败：{e}"))?;
-    output.flush().map_err(|e| format!("写入失败：{e}"))?;
+    let temp = crate::atomic::temp_sibling(dir);
+    let result = (|| -> std::io::Result<()> {
+        let mut output = std::fs::File::create(&temp)?;
+        std::io::copy(&mut source, &mut output)?;
+        output.flush()?;
+        output.sync_all()?;
+        drop(output);
+        std::fs::rename(&temp, &dest)
+    })();
+    if let Err(error) = result {
+        let _ = std::fs::remove_file(&temp);
+        return Err(format!("写入失败：{error}"));
+    }
     drop(source);
 
     crate::api::stat(&dest.to_string_lossy())
 }
 
 /// 导入到远程目录：先读入 fd 内容，再通过远程会话写入（自动去重）。
-fn import_fd_remote(fd: i32, dest_dir: &str, name: &str) -> Result<FileEntry, String> {
-    // 接管 fd 的所有权。
-    let mut source = unsafe { std::fs::File::from_raw_fd(fd) };
+fn import_fd_remote(mut source: std::fs::File, dest_dir: &str, name: &str) -> Result<FileEntry, String> {
     let mut data = Vec::new();
     source
         .read_to_end(&mut data)
@@ -100,7 +108,7 @@ fn sanitize(name: &str) -> String {
 
 fn unique_path(dir: &Path, name: &str) -> PathBuf {
     let candidate = dir.join(name);
-    if !candidate.exists() {
+    if std::fs::symlink_metadata(&candidate).is_err() {
         return candidate;
     }
     let (stem, ext) = match name.rfind('.') {
@@ -115,7 +123,7 @@ fn unique_path(dir: &Path, name: &str) -> PathBuf {
             format!("{stem} ({index}).{ext}")
         };
         let candidate = dir.join(&new_name);
-        if !candidate.exists() {
+        if std::fs::symlink_metadata(&candidate).is_err() {
             return candidate;
         }
         index += 1;
