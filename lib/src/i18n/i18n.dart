@@ -9,9 +9,18 @@ library;
 
 import 'locale_store.dart';
 
+String? _translateByPrefix(String key) {
+  for (final entry in enErrorPrefixes) {
+    if (key.startsWith(entry.$1)) {
+      return entry.$2 + key.substring(entry.$1.length);
+    }
+  }
+  return null;
+}
+
 String tr(String key, [Map<String, Object?>? args]) {
   var text = LocaleStore.instance.isEnglish
-      ? (enTranslations[key] ?? key)
+      ? (enTranslations[key] ?? _translateByPrefix(key) ?? key)
       : key;
   if (args != null && args.isNotEmpty) {
     args.forEach((name, value) {
@@ -21,14 +30,27 @@ String tr(String key, [Map<String, Object?>? args]) {
   return text;
 }
 
+String? _translateError(String message) {
+  final exact = enErrorMessages[message];
+  if (exact != null) return exact;
+  return _translateByPrefix(message);
+}
+
 /// 翻译 Rust 返回的错误信息（英文模式）。
 String trError(String message) {
   if (message.isEmpty || !LocaleStore.instance.isEnglish) return message;
-  final exact = enErrorMessages[message];
-  if (exact != null) return exact;
-  for (final entry in enErrorPrefixes) {
-    if (message.startsWith(entry.$1)) {
-      return entry.$2 + message.substring(entry.$1.length);
+  final direct = _translateError(message);
+  if (direct != null) return direct;
+  // 形如「路径：具体错误」或「路径: 具体错误」的错误，翻译冒号后的错误部分。
+  for (final separator in const ['：', ': ']) {
+    final index = message.lastIndexOf(separator);
+    if (index > 0 && index + separator.length < message.length) {
+      final translated = _translateError(
+        message.substring(index + separator.length),
+      );
+      if (translated != null) {
+        return message.substring(0, index + separator.length) + translated;
+      }
     }
   }
   return message;
@@ -275,7 +297,7 @@ const Map<String, String> enTranslations = {
   '已选择 {p0} 项': '{p0} selected',
   '常用': 'Frequently used',
   '常用目录': 'Quick folders',
-  '应用': 'App',
+  '应用': 'Apply',
   '应用锁': 'App lock',
   '开始分析': 'Start analysis',
   '当前平台不受支持': 'Not supported on this platform',
@@ -374,6 +396,8 @@ const Map<String, String> enTranslations = {
   '校验和': 'Checksum',
   '橙': 'Orange',
   '正在{p0}': '{p0}…',
+  '正在复制': 'Copying',
+  '正在移动': 'Moving',
   '正在分析': 'Analyzing',
   '正在压缩': 'Compressing',
   '正在取消…': 'Cancelling…',
@@ -678,6 +702,20 @@ const Map<String, String> enErrorMessages = {
   '链接目标为空': 'Link target is empty',
   '需要密码': 'Password required',
   '需要登录': 'Login required',
+  '状态锁不可用': 'State lock unavailable',
+  '读取失败': 'Read failed',
+  '解码失败': 'Decode failed',
+  '源不存在': 'Source does not exist',
+  '条目不存在': 'Item does not exist',
+  '不存在': 'Does not exist',
+  '缺少参数': 'Missing parameter',
+  '远程路径不支持安全删除': 'Secure delete is not supported for remote paths',
+  '远程路径不支持隐私空间': 'The vault is not supported for remote paths',
+  '目标不能位于源目录内部':
+      'Destination cannot be inside the source folder',
+  '压缩包包含不安全的路径': 'Archive contains an unsafe path',
+  '压缩包包含不支持的条目类型': 'Archive contains an unsupported entry type',
+  '解压路径包含符号链接': 'Extraction path contains a symlink',
 };
 
 /// Rust 错误信息前缀（含分隔符）-> 英文前缀。
@@ -734,6 +772,16 @@ const List<(String, String)> enErrorPrefixes = [
   ('编码二维码失败：', 'Failed to encode QR code: '),
   ('编码缩略图失败：', 'Failed to encode thumbnail: '),
   ('路径不存在：', 'Path does not exist: '),
+  ('解析目录失败：', 'Failed to parse folder: '),
+  ('解析文件信息失败：', 'Failed to parse file info: '),
+  ('解码写入数据失败：', 'Failed to decode write data: '),
+  ('解码失败：', 'Decode failed: '),
+  ('缺少参数：', 'Missing parameter: '),
+  ('未知操作：', 'Unknown operation: '),
+  ('压缩包包含不支持的条目类型：', 'Archive contains an unsupported entry type: '),
+  ('解压路径包含符号链接：', 'Extraction path contains a symlink: '),
+  ('解压路径冲突：', 'Extraction path conflict: '),
+  ('同名路径已存在：', 'A path with the same name already exists: '),
   ('目标目录不存在：', 'Target folder does not exist: '),
   ('枚举共享失败：', 'Failed to list shares: '),
   ('打开会话失败：', 'Failed to open session: '),

@@ -1612,7 +1612,7 @@ class _BrowserScreenState extends State<BrowserScreen>
     if (!mounted) return;
     final text = errors.isEmpty
         ? message
-        : '$message\n${errors.take(3).join('\n')}';
+        : '$message\n${errors.take(3).map(trError).join('\n')}';
     showOrdoSnack(context, text);
   }
 }

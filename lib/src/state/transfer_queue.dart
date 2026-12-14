@@ -30,6 +30,7 @@ class TransferTask {
   Future<void>? activeRun;
 
   String get label => isMove ? tr('移动') : tr('复制');
+  String get activeLabel => isMove ? tr('正在移动') : tr('正在复制');
   double? get fraction => total > 0 ? (done / total).clamp(0.0, 1.0) : null;
 }
 
@@ -107,7 +108,7 @@ class TransferQueue extends ChangeNotifier {
       task.jobId = jobId;
       notifyListeners();
       PlatformService.transferNotify(
-        tr('正在{p0}', {'p0': task.label}),
+        task.activeLabel,
         tr('{p0} 项 → {p1}', {'p0': task.sources.length, 'p1': task.dest}),
         -1,
       );
@@ -120,7 +121,7 @@ class TransferQueue extends ChangeNotifier {
           if (task.state == TransferState.running) {
             notifyListeners();
             PlatformService.transferNotify(
-              tr('正在{p0}', {'p0': task.label}),
+              task.activeLabel,
               task.dest,
               task.total > 0 ? (task.done * 100 ~/ task.total) : -1,
             );

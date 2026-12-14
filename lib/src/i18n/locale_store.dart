@@ -41,6 +41,12 @@ class LocaleStore extends ChangeNotifier {
   bool get isEnglish {
     if (_mode == 'en') return true;
     if (_mode == 'zh') return false;
+    // 与 MaterialApp 一致：按系统语言列表顺序寻找受支持的语言。
+    for (final locale in ui.PlatformDispatcher.instance.locales) {
+      final code = locale.languageCode.toLowerCase();
+      if (code.startsWith('zh')) return false;
+      if (code.startsWith('en')) return true;
+    }
     final code = ui.PlatformDispatcher.instance.locale.languageCode
         .toLowerCase();
     return code.startsWith('en');
