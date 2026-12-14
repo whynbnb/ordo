@@ -402,11 +402,12 @@ fn remove_path(path: &Path) -> std::io::Result<()> {
 fn transfer(sources: &[String], dest: &str, is_move: bool, job: Option<&Job>) -> Value {
     let dest_dir = Path::new(dest);
     if !dest_dir.is_dir() {
-        return json!({ "done": 0, "errors": ["目标不是文件夹"] });
+        return json!({ "done": 0, "errors": ["目标不是文件夹"], "completed": [] });
     }
 
     let mut done = 0u64;
     let mut errors: Vec<String> = Vec::new();
+    let mut completed: Vec<String> = Vec::new();
 
     for src_str in sources {
         if let Some(job) = job {
@@ -472,12 +473,15 @@ fn transfer(sources: &[String], dest: &str, is_move: bool, job: Option<&Job>) ->
         };
 
         match result {
-            Ok(_) => done += 1,
+            Ok(_) => {
+                done += 1;
+                completed.push(src_str.clone());
+            }
             Err(e) => errors.push(format!("{src_str}：{e}")),
         }
     }
 
-    json!({ "done": done, "errors": errors })
+    json!({ "done": done, "errors": errors, "completed": completed })
 }
 
 pub fn copy(sources: &[String], dest: &str, job: Option<&Job>) -> Value {

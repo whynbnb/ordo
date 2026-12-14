@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:ordo/src/core/format.dart';
+import 'package:ordo/src/core/models.dart';
 import 'package:ordo/src/i18n/i18n.dart';
 
 void main() {
@@ -56,6 +57,19 @@ void main() {
       final crumbs = breadcrumbs('/storage/emulated/0/a');
       expect(crumbs.length, 4);
       expect(crumbs.last, ('a', '/storage/emulated/0/a'));
+    });
+  });
+
+  group('transfer result', () {
+    test('parses completed sources for retry', () {
+      final result = TransferResult.fromJson({
+        'done': 1,
+        'errors': ['/b: failed'],
+        'completed': ['/a'],
+      });
+      expect(result.done, 1);
+      expect(result.completed, ['/a']);
+      expect(result.errors, ['/b: failed']);
     });
   });
 

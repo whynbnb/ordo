@@ -87,7 +87,7 @@ class _TransferScreenState extends State<TransferScreen> {
           Text(_statusText(task)),
           if (task.error != null)
             Text(
-              task.error!,
+              trError(task.error!),
               maxLines: 2,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(color: scheme.error),

@@ -1205,6 +1205,7 @@ mod tests {
             None,
         );
         assert_eq!(copied["done"], 1);
+        assert_eq!(copied["completed"].as_array().unwrap().len(), 1);
         assert!(dst.join("a.txt").exists());
 
         let moved = api::move_entries(

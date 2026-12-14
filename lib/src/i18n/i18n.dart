@@ -140,6 +140,7 @@ const Map<String, String> enTranslations = {
   '原生核心返回空指针': 'Native core returned a null pointer',
   '反选': 'Invert selection',
   '发现 {p0} 个可清理项目': 'Found {p0} cleanable items',
+  '操作失败': 'Operation failed',
   '取消': 'Cancel',
   '取消全选': 'Deselect all',
   '取消收藏': 'Remove bookmark',

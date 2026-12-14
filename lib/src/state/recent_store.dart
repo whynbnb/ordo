@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 
 import 'package:flutter/foundation.dart';
@@ -45,6 +46,7 @@ class RecentStore extends ChangeNotifier {
   static const int _max = 50;
 
   List<RecentItem> _items = const [];
+  final List<RecentItem> _pending = [];
   bool _loaded = false;
   Future<void>? _loading;
 
@@ -70,7 +72,16 @@ class RecentStore extends ChangeNotifier {
       }
     }
     _loaded = true;
+    final hadPending = _pending.isNotEmpty;
+    for (final item in _pending) {
+      _items = [
+        item,
+        ..._items.where((e) => e.path != item.path),
+      ].take(_max).toList();
+    }
+    _pending.clear();
     notifyListeners();
+    if (hadPending) await _persist();
   }
 
   /// 记录一次访问（去重并按时间排序，最多保留 [_max] 条）。
@@ -81,12 +92,27 @@ class RecentStore extends ChangeNotifier {
       isDir: isDir,
       time: DateTime.now().millisecondsSinceEpoch,
     );
-    _items = [item, ..._items.where((e) => e.path != path)].take(_max).toList();
+    if (!_loaded) {
+      // 未加载完成前先暂存，绝不能把空列表写回持久化而覆盖历史记录。
+      _pending.add(item);
+      unawaited(loadIfNeeded());
+      return;
+    }
+    _applyRecord(item);
+  }
+
+  void _applyRecord(RecentItem item) {
+    _items = [
+      item,
+      ..._items.where((e) => e.path != item.path),
+    ].take(_max).toList();
     notifyListeners();
-    _persist();
+    unawaited(_persist());
   }
 
   Future<void> clear() async {
+    await loadIfNeeded();
+    _pending.clear();
     _items = const [];
     notifyListeners();
     await PrefsStore.instance.setValue(_key, null);
@@ -94,6 +120,7 @@ class RecentStore extends ChangeNotifier {
 
   /// 删除单条最近访问记录。
   Future<void> remove(String path) async {
+    await loadIfNeeded();
     final next = _items.where((item) => item.path != path).toList();
     if (next.length == _items.length) return;
     _items = next;

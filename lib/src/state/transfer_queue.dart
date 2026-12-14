@@ -27,6 +27,7 @@ class TransferTask {
   int done = 0;
   int total = 0;
   String? error;
+  Future<void>? activeRun;
 
   String get label => isMove ? tr('移动') : tr('复制');
   double? get fraction => total > 0 ? (done / total).clamp(0.0, 1.0) : null;
@@ -49,8 +50,13 @@ class TransferQueue extends ChangeNotifier {
 
   List<TransferTask> get tasks => List.unmodifiable(_tasks);
 
-  int get activeCount =>
-      _tasks.where((t) => t.state != TransferState.done).length;
+  int get activeCount => _tasks
+      .where(
+        (t) =>
+            t.state == TransferState.queued ||
+            t.state == TransferState.running,
+      )
+      .length;
 
   int enqueue(List<String> sources, String dest, {required bool isMove}) {
     final task = TransferTask(
@@ -78,7 +84,10 @@ class TransferQueue extends ChangeNotifier {
           }
         }
         if (next == null) break;
-        await _run(next);
+        final run = _run(next);
+        next.activeRun = run;
+        await run;
+        next.activeRun = null;
       }
     } finally {
       _running = false;
@@ -91,56 +100,69 @@ class TransferQueue extends ChangeNotifier {
     final service = OrdoService.instance;
     task.state = TransferState.running;
     task.error = null;
-    task.jobId = service.jobCreate();
-    notifyListeners();
-    PlatformService.transferNotify(
-      tr('正在{p0}', {'p0': task.label}),
-      tr('{p0} 项 → {p1}', {'p0': task.sources.length, 'p1': task.dest}),
-      -1,
-    );
-
     Timer? timer;
-    timer = Timer.periodic(const Duration(milliseconds: 300), (_) {
-      try {
-        final progress = service.jobStatus(task.jobId);
-        task.done = progress.progress;
-        task.total = progress.total;
-        if (task.state == TransferState.running) {
-          notifyListeners();
-          PlatformService.transferNotify(
-            tr('正在{p0}', {'p0': task.label}),
-            task.dest,
-            task.total > 0 ? (task.done * 100 ~/ task.total) : -1,
-          );
-        }
-      } catch (_) {
-        // 忽略轮询异常。
-      }
-    });
-
+    var jobId = 0;
     try {
+      jobId = service.jobCreate();
+      task.jobId = jobId;
+      notifyListeners();
+      PlatformService.transferNotify(
+        tr('正在{p0}', {'p0': task.label}),
+        tr('{p0} 项 → {p1}', {'p0': task.sources.length, 'p1': task.dest}),
+        -1,
+      );
+
+      timer = Timer.periodic(const Duration(milliseconds: 300), (_) {
+        try {
+          final progress = service.jobStatus(task.jobId);
+          task.done = progress.progress;
+          task.total = progress.total;
+          if (task.state == TransferState.running) {
+            notifyListeners();
+            PlatformService.transferNotify(
+              tr('正在{p0}', {'p0': task.label}),
+              task.dest,
+              task.total > 0 ? (task.done * 100 ~/ task.total) : -1,
+            );
+          }
+        } catch (_) {
+          // 忽略轮询异常。
+        }
+      });
+
       final result = task.isMove
-          ? await service.move(task.sources, task.dest, jobId: task.jobId)
-          : await service.copy(task.sources, task.dest, jobId: task.jobId);
+          ? await service.move(task.sources, task.dest, jobId: jobId)
+          : await service.copy(task.sources, task.dest, jobId: jobId);
+      _removeCompleted(task, result.completed);
       if (task.state == TransferState.cancelled) {
         return;
       }
-      task.state = TransferState.done;
-      task.done = task.total > 0 ? task.total : task.done;
-      if (result.errors.isNotEmpty) {
-        task.error = result.errors.first;
+      if (result.errors.isNotEmpty || task.sources.isNotEmpty) {
+        task.state = TransferState.failed;
+        task.error = result.errors.isNotEmpty
+            ? trError(result.errors.first)
+            : tr('操作失败');
+      } else {
+        task.state = TransferState.done;
+        task.done = task.total > 0 ? task.total : task.done;
+        completed.value++;
       }
-      completed.value++;
     } catch (error) {
       if (task.state != TransferState.cancelled) {
         task.state = TransferState.failed;
-        task.error = '$error';
+        task.error = trError('$error');
       }
     } finally {
-      timer.cancel();
-      service.jobCleanup(task.jobId);
+      timer?.cancel();
+      if (jobId != 0) service.jobCleanup(jobId);
       notifyListeners();
     }
+  }
+
+  void _removeCompleted(TransferTask task, List<String> completed) {
+    if (completed.isEmpty) return;
+    final done = completed.toSet();
+    task.sources = task.sources.where((source) => !done.contains(source)).toList();
   }
 
   void cancel(TransferTask task) {
@@ -154,22 +176,13 @@ class TransferQueue extends ChangeNotifier {
     }
   }
 
-  /// 重试：先跳过目标目录中已存在的同名项（文件级续传），再重新排队。
-  void retry(TransferTask task) {
-    if (task.state == TransferState.done) return;
-    _retry(task);
-  }
-
-  Future<void> _retry(TransferTask task) async {
-    try {
-      final entries = await OrdoService.instance.listDir(task.dest);
-      final names = entries.map((entry) => entry.name).toSet();
-      task.sources = task.sources.where((source) {
-        final base = source.replaceAll(RegExp(r'/+$'), '').split('/').last;
-        return !names.contains(base);
-      }).toList();
-    } catch (_) {
-      // 无法列目录时按原样重试。
+  /// 重试：等待上一轮彻底结束后，只重跑尚未成功的源。
+  Future<void> retry(TransferTask task) async {
+    final active = task.activeRun;
+    if (active != null) await active;
+    if (task.state != TransferState.failed &&
+        task.state != TransferState.cancelled) {
+      return;
     }
     if (task.sources.isEmpty) {
       task.state = TransferState.done;

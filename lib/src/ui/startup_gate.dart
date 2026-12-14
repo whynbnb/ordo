@@ -9,6 +9,7 @@ import '../services/platform_service.dart';
 import '../state/navigation.dart';
 import '../state/prefs_store.dart';
 import '../state/privilege_store.dart';
+import '../state/recent_store.dart';
 import '../state/session_store.dart';
 import '../state/settings.dart';
 import '../state/theme_store.dart';
@@ -101,6 +102,7 @@ class _StartupGateState extends State<StartupGate> with WidgetsBindingObserver {
 
     final granted = await _hasPermission();
     await PrefsStore.instance.loadIfNeeded();
+    await RecentStore.instance.loadIfNeeded();
     final lockEnabled = PrefsStore.instance.value('app_lock') == '1';
     if (!mounted) return;
     setState(() {

@@ -126,16 +126,26 @@ class TextContent {
 }
 
 class TransferResult {
-  const TransferResult({required this.done, required this.errors});
+  const TransferResult({
+    required this.done,
+    required this.errors,
+    this.completed = const [],
+  });
 
   final int done;
   final List<String> errors;
+
+  /// 已成功完成的源路径，用于失败后重试时只重跑剩余项。
+  final List<String> completed;
 
   factory TransferResult.fromJson(Map<String, dynamic> json) {
     return TransferResult(
       done: (json['done'] as num?)?.toInt() ?? 0,
       errors:
           (json['errors'] as List?)?.map((e) => e.toString()).toList() ??
+          const [],
+      completed:
+          (json['completed'] as List?)?.map((e) => e.toString()).toList() ??
           const [],
     );
   }
