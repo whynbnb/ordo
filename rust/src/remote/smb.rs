@@ -275,6 +275,52 @@ impl RemoteFs for SmbRemote {
         }
     }
 
+    fn read_to_writer(
+        &mut self,
+        inner: &str,
+        out: &mut dyn std::io::Write,
+        job: Option<&Job>,
+    ) -> Result<u64, String> {
+        if job.map(|job| job.is_cancelled()).unwrap_or(false) {
+            return Err("已取消".into());
+        }
+        let (share, rel) = self.resolve(inner);
+        let share = share.ok_or_else(|| "请先进入一个共享".to_string())?;
+        self.ensure_tree(&share)?;
+        let handle = self.handle.clone();
+        let SmbRemote { client, trees, .. } = self;
+        let tree = trees.get(&share).expect("tree exists");
+        let reader = handle
+            .block_on(client.open_file_reader(tree, &rel))
+            .map_err(|e| format!("下载失败：{e}"))?;
+        if let Some(job) = job {
+            job.set_total_if_unknown(reader.size());
+        }
+        let mut offset = 0u64;
+        let mut total = 0u64;
+        loop {
+            if let Some(job) = job {
+                if job.is_cancelled() {
+                    return Err("已取消".into());
+                }
+            }
+            let chunk = handle
+                .block_on(reader.read_at(offset, 256 * 1024))
+                .map_err(|e| format!("读取失败：{e}"))?;
+            if chunk.is_empty() {
+                break;
+            }
+            out.write_all(&chunk)
+                .map_err(|e| format!("写入缓存失败：{e}"))?;
+            offset += chunk.len() as u64;
+            total += chunk.len() as u64;
+            if let Some(job) = job {
+                job.add(chunk.len() as u64);
+            }
+        }
+        Ok(total)
+    }
+
     fn write(&mut self, inner: &str, data: &[u8]) -> Result<(), String> {
         let (share, rel) = self.resolve(inner);
         let share = share.ok_or_else(|| "请先进入一个共享".to_string())?;

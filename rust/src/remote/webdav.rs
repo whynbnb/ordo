@@ -3,7 +3,7 @@ use crate::jobs::Job;
 use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
 use quick_xml::events::Event;
 use quick_xml::Reader;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::time::Duration;
 
 const PATH_SET: &AsciiSet = &NON_ALPHANUMERIC
@@ -198,6 +198,49 @@ impl RemoteFs for WebdavRemote {
             }
         }
         Ok(data)
+    }
+
+    fn read_to_writer(
+        &mut self,
+        inner: &str,
+        out: &mut dyn Write,
+        job: Option<&Job>,
+    ) -> Result<u64, String> {
+        if job.map(|job| job.is_cancelled()).unwrap_or(false) {
+            return Err("已取消".into());
+        }
+        let url = self.url(inner);
+        let mut response = self
+            .request("GET", &url)
+            .send()
+            .map_err(|e| format!("下载失败：{e}"))?;
+        let status = response.status();
+        if !status.is_success() {
+            return Err(format!("下载失败：{status}"));
+        }
+        if let Some(job) = job {
+            job.set_total_if_unknown(response.content_length().unwrap_or(0));
+        }
+        let mut buffer = [0u8; 64 * 1024];
+        let mut total = 0u64;
+        loop {
+            let read = response
+                .read(&mut buffer)
+                .map_err(|e| format!("读取失败：{e}"))?;
+            if read == 0 {
+                break;
+            }
+            out.write_all(&buffer[..read])
+                .map_err(|e| format!("写入缓存失败：{e}"))?;
+            total += read as u64;
+            if let Some(job) = job {
+                job.add(read as u64);
+                if job.is_cancelled() {
+                    return Err("已取消".into());
+                }
+            }
+        }
+        Ok(total)
     }
 
     fn write(&mut self, inner: &str, data: &[u8]) -> Result<(), String> {

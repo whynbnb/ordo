@@ -713,7 +713,51 @@ pub fn symlink(target: &str, link: &str) -> Result<FileEntry, String> {
 /// 复制单个文件到指定路径（本地流式，跨远程走读写）。
 ///
 /// `job_id` 非 0 时，远程下载会实时汇报进度。
+/// 把远程 URI 流式下载到指定本地路径（先写临时文件再原子重命名）。
+pub(crate) fn download_to_path(uri: &str, dest: &str, job_id: u64) -> Result<u64, String> {
+    let Some((_, id, inner)) = remote::parse(uri) else {
+        return Err("不支持的协议".into());
+    };
+    let job = crate::jobs::get(job_id);
+    if let Some(job) = &job {
+        if job.is_cancelled() {
+            return Err("已取消".into());
+        }
+    }
+    let dest_path = Path::new(dest);
+    let parent = dest_path
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_else(|| std::path::PathBuf::from("."));
+    std::fs::create_dir_all(&parent).map_err(|e| format!("创建目录失败：{e}"))?;
+    let temp = crate::atomic::temp_sibling(&parent);
+    let temp_str = temp.to_string_lossy().into_owned();
+    match remote::download_to_file(&id, &inner, &temp_str, job_id) {
+        Ok(written) => {
+            if let Some(job) = &job {
+                if job.is_cancelled() {
+                    let _ = std::fs::remove_file(&temp);
+                    return Err("已取消".into());
+                }
+            }
+            if let Err(error) = std::fs::rename(&temp, dest_path) {
+                let _ = std::fs::remove_file(&temp);
+                return Err(format!("保存失败：{error}"));
+            }
+            Ok(written)
+        }
+        Err(error) => {
+            let _ = std::fs::remove_file(&temp);
+            Err(error)
+        }
+    }
+}
+
 pub fn copy_file(source: &str, dest: &str, job_id: u64) -> Result<FileEntry, String> {
+    if is_remote(source) && !is_remote(dest) && !privileged::should_route(dest) {
+        download_to_path(source, dest, job_id)?;
+        return api::stat(dest);
+    }
     if is_remote(source) || is_remote(dest) {
         let data = read_job(source, job_id)?;
         return write(dest, &data);

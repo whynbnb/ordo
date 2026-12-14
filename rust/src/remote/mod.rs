@@ -11,6 +11,7 @@ pub mod webdav;
 
 use serde::{Deserialize, Serialize};
 use std::collections::HashMap;
+use std::io::Write;
 use std::path::PathBuf;
 use std::sync::mpsc::{self, Receiver, Sender};
 use std::sync::{Mutex, OnceLock};
@@ -84,6 +85,19 @@ pub trait RemoteFs {
         Ok(data)
     }
 
+    /// 读取远程文件并直接写入本地 writer，避免整文件读入内存。
+    fn read_to_writer(
+        &mut self,
+        inner: &str,
+        out: &mut dyn Write,
+        job: Option<&Job>,
+    ) -> Result<u64, String> {
+        let data = self.read_job(inner, job)?;
+        out.write_all(&data)
+            .map_err(|e| format!("写入失败：{e}"))?;
+        Ok(data.len() as u64)
+    }
+
     fn write(&mut self, inner: &str, data: &[u8]) -> Result<(), String>;
     fn mkdir(&mut self, inner: &str) -> Result<(), String>;
     fn remove(&mut self, inner: &str, is_dir: bool) -> Result<(), String>;
@@ -110,6 +124,13 @@ enum Op {
         inner: String,
         job_id: u64,
         reply: Sender<Result<Vec<u8>, String>>,
+    },
+    DownloadToFile {
+        id: String,
+        inner: String,
+        dest: String,
+        job_id: u64,
+        reply: Sender<Result<u64, String>>,
     },
     Write {
         id: String,
@@ -357,6 +378,24 @@ fn read_impl(id: &str, inner: &str, job_id: u64) -> Result<Vec<u8>, String> {
     recv(rx)
 }
 
+/// 把远程文件流式下载到本地路径（由调用方保证路径为临时路径或允许覆盖）。
+pub fn download_to_file(
+    id: &str,
+    inner: &str,
+    dest: &str,
+    job_id: u64,
+) -> Result<u64, String> {
+    let (tx, rx) = mpsc::channel();
+    send_cmd(Cmd::Run(Op::DownloadToFile {
+        id: id.into(),
+        inner: inner.into(),
+        dest: dest.into(),
+        job_id,
+        reply: tx,
+    }));
+    recv(rx)
+}
+
 pub fn write(id: &str, inner: &str, data: &[u8]) -> Result<(), String> {
     let (tx, rx) = mpsc::channel();
     send_cmd(Cmd::Run(Op::Write {
@@ -483,6 +522,24 @@ impl WorkerState {
             } => {
                 let job = crate::jobs::get(job_id);
                 let r = self.with_session(&id, |c| c.read_job(&inner, job.as_deref()));
+                let _ = reply.send(r);
+            }
+            Op::DownloadToFile {
+                id,
+                inner,
+                dest,
+                job_id,
+                reply,
+            } => {
+                let job = crate::jobs::get(job_id);
+                let r = self.with_session(&id, |c| {
+                    let mut file = std::fs::File::create(&dest)
+                        .map_err(|e| format!("写入缓存失败：{e}"))?;
+                    let written = c.read_to_writer(&inner, &mut file, job.as_deref())?;
+                    let _ = file.flush();
+                    let _ = file.sync_all();
+                    Ok(written)
+                });
                 let _ = reply.send(r);
             }
             Op::Write {

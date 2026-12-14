@@ -836,7 +836,6 @@ pub unsafe extern "C" fn ordo_net_download(
 fn download_to_cache(uri: &str, job_id: u64) -> Result<serde_json::Value, String> {
     let cache = remote::cache_dir().ok_or_else(|| "缓存目录不可用".to_string())?;
     std::fs::create_dir_all(&cache).map_err(|e| format!("创建缓存目录失败：{e}"))?;
-    let data = vfs::read_job(uri, job_id)?;
     let name = uri
         .trim_end_matches('/')
         .rsplit('/')
@@ -857,28 +856,21 @@ fn download_to_cache(uri: &str, job_id: u64) -> Result<serde_json::Value, String
         .duration_since(std::time::UNIX_EPOCH)
         .map(|d| d.as_nanos())
         .unwrap_or(0);
-    let mut dest = cache.join(format!("{nanos}-{safe}"));
-    let mut file = loop {
-        match std::fs::OpenOptions::new()
-            .create_new(true)
-            .write(true)
-            .open(&dest)
-        {
-            Ok(file) => break file,
-            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {
-                let id = std::process::id();
-                let tick = nanos % 1_000_000_007;
-                dest = cache.join(format!("{nanos}-{id}-{tick}-{safe}"));
-            }
-            Err(error) => return Err(format!("写入缓存失败：{error}")),
+    let mut index = 0u32;
+    let dest = loop {
+        let candidate = if index == 0 {
+            cache.join(format!("{nanos}-{safe}"))
+        } else {
+            cache.join(format!("{nanos}-{index}-{safe}"))
+        };
+        if std::fs::symlink_metadata(&candidate).is_err() {
+            break candidate;
         }
+        index += 1;
     };
-    use std::io::Write;
-    file.write_all(&data)
-        .map_err(|e| format!("写入缓存失败：{e}"))?;
-    drop(file);
+    vfs::download_to_path(uri, &dest.to_string_lossy(), job_id)?;
     prune_download_cache(&cache);
-    let path = Path::new(&dest).to_string_lossy().into_owned();
+    let path = dest.to_string_lossy().into_owned();
     Ok(serde_json::json!({ "path": path, "name": name }))
 }
 

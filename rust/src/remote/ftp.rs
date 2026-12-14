@@ -1,6 +1,6 @@
 use super::{normalize_base, ProfileSpec, RemoteEntry, RemoteFs};
 use crate::jobs::Job;
-use std::io::{Cursor, Read};
+use std::io::{Cursor, Read, Write};
 use suppaftp::types::FileType;
 use suppaftp::{FtpStream, Mode};
 
@@ -164,6 +164,53 @@ impl RemoteFs for FtpRemote {
             .finish()
             .map_err(|e| format!("下载失败：{e}"))?;
         Ok(data)
+    }
+
+    fn read_to_writer(
+        &mut self,
+        inner: &str,
+        out: &mut dyn Write,
+        job: Option<&Job>,
+    ) -> Result<u64, String> {
+        if job.map(|job| job.is_cancelled()).unwrap_or(false) {
+            return Err("已取消".into());
+        }
+        let path = self.full(inner);
+        if let Some(job) = job {
+            if let Ok(size) = self.stream.size(&path) {
+                job.set_total_if_unknown(size as u64);
+            }
+        }
+        let mut transfer = self
+            .stream
+            .retr_as_stream(&path)
+            .map_err(|e| format!("下载失败：{e}"))?;
+        let mut buffer = [0u8; 64 * 1024];
+        let mut total = 0u64;
+        loop {
+            if let Some(job) = job {
+                if job.is_cancelled() {
+                    let _ = transfer.finish();
+                    return Err("已取消".into());
+                }
+            }
+            let read = transfer
+                .read(&mut buffer)
+                .map_err(|e| format!("读取失败：{e}"))?;
+            if read == 0 {
+                break;
+            }
+            out.write_all(&buffer[..read])
+                .map_err(|e| format!("写入缓存失败：{e}"))?;
+            total += read as u64;
+            if let Some(job) = job {
+                job.add(read as u64);
+            }
+        }
+        transfer
+            .finish()
+            .map_err(|e| format!("下载失败：{e}"))?;
+        Ok(total)
     }
 
     fn write(&mut self, inner: &str, data: &[u8]) -> Result<(), String> {

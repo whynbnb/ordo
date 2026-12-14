@@ -277,6 +277,53 @@ impl RemoteFs for SftpRemote {
         Ok(data)
     }
 
+    fn read_to_writer(
+        &mut self,
+        inner: &str,
+        out: &mut dyn std::io::Write,
+        job: Option<&Job>,
+    ) -> Result<u64, String> {
+        if job.map(|job| job.is_cancelled()).unwrap_or(false) {
+            return Err("已取消".into());
+        }
+        let path = self.full(inner);
+        let size = self
+            .handle
+            .block_on(self.session.metadata(path.clone()))
+            .map(|meta| meta.len())
+            .unwrap_or(0);
+        if let Some(job) = job {
+            job.set_total_if_unknown(size);
+        }
+        let mut file = self
+            .handle
+            .block_on(self.session.open(path))
+            .map_err(|e| format!("下载失败：{e}"))?;
+        let mut buffer = vec![0u8; 64 * 1024];
+        let mut total = 0u64;
+        loop {
+            if let Some(job) = job {
+                if job.is_cancelled() {
+                    return Err("已取消".into());
+                }
+            }
+            let read = self
+                .handle
+                .block_on(file.read(&mut buffer))
+                .map_err(|e| format!("读取失败：{e}"))?;
+            if read == 0 {
+                break;
+            }
+            out.write_all(&buffer[..read])
+                .map_err(|e| format!("写入缓存失败：{e}"))?;
+            total += read as u64;
+            if let Some(job) = job {
+                job.add(read as u64);
+            }
+        }
+        Ok(total)
+    }
+
     fn write(&mut self, inner: &str, data: &[u8]) -> Result<(), String> {
         let path = self.full(inner);
         let session = &self.session;
