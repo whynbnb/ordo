@@ -98,6 +98,19 @@ pub fn read(path: &str) -> Result<Vec<u8>, String> {
     }
 }
 
+fn read_prefix(path: &str, max_bytes: u64) -> Result<Vec<u8>, String> {
+    match remote::parse(path) {
+        Some((_, id, inner)) => remote::read_prefix(&id, &inner, max_bytes),
+        None => {
+            if privileged::should_route(path) {
+                privileged::read_prefix(path, max_bytes)
+            } else {
+                api::read_bytes_prefix(path, max_bytes)
+            }
+        }
+    }
+}
+
 /// 读取文件，并把进度写入 `job_id` 对应的任务（0 表示不跟踪）。
 pub fn read_job(path: &str, job_id: u64) -> Result<Vec<u8>, String> {
     match remote::parse(path) {
@@ -522,9 +535,11 @@ fn search_remote_filtered(
         return Ok(json!({ "entries": [], "truncated": false, "scanned": 0, "content": false }));
     }
     let limit = filter.limit();
+    let content_max = filter.content_max();
     let mut results: Vec<FileEntry> = Vec::new();
     let mut scanned = 0u64;
     let mut truncated = false;
+    let mut content_hit = false;
     let mut stack = vec![root.to_string()];
 
     while let Some(dir) = stack.pop() {
@@ -537,7 +552,23 @@ fn search_remote_filtered(
         };
         for entry in entries {
             scanned += 1;
-            let hit = needle.is_empty() || entry.name.to_lowercase().contains(&needle);
+            let mut hit = needle.is_empty() || entry.name.to_lowercase().contains(&needle);
+            if !hit
+                && filter.content
+                && !entry.is_dir
+                && entry.size <= content_max
+                && api::is_text_name(&entry.name)
+            {
+                if let Ok(bytes) = read_prefix(&entry.path, content_max) {
+                    if String::from_utf8_lossy(&bytes)
+                        .to_lowercase()
+                        .contains(&needle)
+                    {
+                        hit = true;
+                        content_hit = true;
+                    }
+                }
+            }
             if hit && filter.passes(&entry) {
                 results.push(entry.clone());
                 if results.len() >= limit {
@@ -558,7 +589,7 @@ fn search_remote_filtered(
             .cmp(&a.is_dir)
             .then_with(|| a.name.to_lowercase().cmp(&b.name.to_lowercase()))
     });
-    Ok(json!({ "entries": results, "truncated": truncated, "scanned": scanned, "content": false }))
+    Ok(json!({ "entries": results, "truncated": truncated, "scanned": scanned, "content": content_hit }))
 }
 
 fn search_remote(root: &str, query: &str, limit: usize) -> Result<Value, String> {
