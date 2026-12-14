@@ -16,6 +16,9 @@ pub struct Snapshot {
 }
 
 fn measure(root: &str) -> Result<(u64, u64), String> {
+    if crate::privileged::should_route(root) {
+        return measure_privileged(root);
+    }
     let start = Path::new(root);
     if !start.is_dir() {
         return Err("路径不是文件夹".into());
@@ -38,6 +41,33 @@ fn measure(root: &str) -> Result<(u64, u64), String> {
                 stack.push(item.path());
             } else if let Ok(meta) = item.metadata() {
                 bytes += meta.len();
+                files += 1;
+            }
+        }
+    }
+    Ok((bytes, files))
+}
+
+fn measure_privileged(root: &str) -> Result<(u64, u64), String> {
+    let meta = crate::vfs::stat(root)?;
+    if !meta.is_dir {
+        return Err("路径不是文件夹".into());
+    }
+    let mut bytes = 0u64;
+    let mut files = 0u64;
+    let mut stack: Vec<String> = vec![root.to_string()];
+    while let Some(dir) = stack.pop() {
+        let Ok(entries) = crate::vfs::list(&dir) else {
+            continue;
+        };
+        for entry in entries {
+            if entry.is_symlink {
+                continue;
+            }
+            if entry.is_dir {
+                stack.push(entry.path);
+            } else {
+                bytes += entry.size;
                 files += 1;
             }
         }

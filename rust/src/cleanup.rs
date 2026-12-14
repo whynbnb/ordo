@@ -35,6 +35,9 @@ pub fn scan(root: &str, limit: usize) -> Result<Value, String> {
         return Err("清理起点不是文件夹".into());
     }
     let cap = if limit == 0 { 2000 } else { limit };
+    if crate::privileged::should_route(root) {
+        return scan_privileged(root, cap);
+    }
 
     let mut empty_files: Vec<FileEntry> = Vec::new();
     let mut empty_dirs: Vec<FileEntry> = Vec::new();
@@ -98,6 +101,65 @@ pub fn scan(root: &str, limit: usize) -> Result<Value, String> {
     }
     let reclaimable: u64 = temp_files.iter().map(|entry| entry.size).sum();
 
+    Ok(json!({
+        "empty_files": empty_files,
+        "empty_dirs": empty_dirs,
+        "temp_files": temp_files,
+        "reclaimable": reclaimable,
+        "scanned": scanned,
+        "truncated": truncated,
+    }))
+}
+
+fn scan_privileged(root: &str, cap: usize) -> Result<Value, String> {
+    let mut empty_files: Vec<FileEntry> = Vec::new();
+    let mut empty_dirs: Vec<FileEntry> = Vec::new();
+    let mut temp_files: Vec<FileEntry> = Vec::new();
+    let mut stack: Vec<String> = vec![root.to_string()];
+    let mut scanned: u64 = 0;
+    let mut truncated = false;
+
+    while let Some(dir) = stack.pop() {
+        if scanned >= 200_000 {
+            truncated = true;
+            break;
+        }
+        let Ok(entries) = crate::vfs::list(&dir) else {
+            continue;
+        };
+        if entries.is_empty() && dir != root {
+            if let Ok(entry) = crate::vfs::stat(&dir) {
+                empty_dirs.push(entry);
+            }
+        }
+        for entry in entries {
+            scanned += 1;
+            if entry.is_symlink {
+                continue;
+            }
+            if entry.is_dir {
+                stack.push(entry.path.clone());
+                continue;
+            }
+            if is_temp(&entry.name) {
+                temp_files.push(entry);
+            } else if entry.size == 0 {
+                empty_files.push(entry);
+            }
+            if empty_files.len() + temp_files.len() + empty_dirs.len() >= cap {
+                truncated = true;
+                break;
+            }
+        }
+        if truncated {
+            break;
+        }
+    }
+
+    for list in [&mut empty_files, &mut temp_files, &mut empty_dirs] {
+        list.sort_by(|a, b| a.path.cmp(&b.path));
+    }
+    let reclaimable: u64 = temp_files.iter().map(|entry| entry.size).sum();
     Ok(json!({
         "empty_files": empty_files,
         "empty_dirs": empty_dirs,

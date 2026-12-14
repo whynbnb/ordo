@@ -48,6 +48,9 @@ const MIN_DUPLICATE_SIZE: u64 = 4 * 1024;
 const MAX_CANDIDATES: usize = 3000;
 
 pub fn analyze(root: &str, job: Option<&Job>) -> Result<AnalyzeResult, String> {
+    if crate::privileged::should_route(root) {
+        return analyze_privileged(root, job);
+    }
     let root_path = PathBuf::from(root);
     if !root_path.is_dir() {
         return Err("分析起点不是文件夹".into());
@@ -182,6 +185,148 @@ pub fn analyze(root: &str, job: Option<&Job>) -> Result<AnalyzeResult, String> {
         });
     }
     // 按可回收空间（size × (n-1)）排序。
+    duplicates.sort_by_key(|group| std::cmp::Reverse(group.size * (group.files.len() as u64 - 1)));
+    duplicates.truncate(DUPLICATE_LIMIT);
+
+    Ok(AnalyzeResult {
+        root: root.to_string(),
+        total_size,
+        file_count,
+        dir_count,
+        categories,
+        largest: largest_refs,
+        duplicates,
+    })
+}
+
+fn analyze_privileged(root: &str, job: Option<&Job>) -> Result<AnalyzeResult, String> {
+    let meta = crate::vfs::stat(root)?;
+    if !meta.is_dir {
+        return Err("分析起点不是文件夹".into());
+    }
+    let mut total_size = 0u64;
+    let mut file_count = 0u64;
+    let mut dir_count = 0u64;
+    let mut scanned = 0u64;
+    let mut category_size: HashMap<&'static str, u64> = HashMap::new();
+    let mut category_count: HashMap<&'static str, u64> = HashMap::new();
+    let mut largest: Vec<(u64, PathBuf)> = Vec::new();
+    let mut size_groups: HashMap<u64, Vec<PathBuf>> = HashMap::new();
+
+    let mut stack = vec![root.to_string()];
+    while let Some(dir) = stack.pop() {
+        if let Some(job) = job {
+            if job.is_cancelled() {
+                return Err("已取消".into());
+            }
+        }
+        let Ok(entries) = crate::vfs::list(&dir) else {
+            continue;
+        };
+        for entry in entries {
+            if entry.is_symlink {
+                continue;
+            }
+            if entry.is_dir {
+                dir_count += 1;
+                stack.push(entry.path);
+                continue;
+            }
+            let path = PathBuf::from(entry.path);
+            let size = entry.size;
+            let category = category_of(&path);
+            file_count += 1;
+            total_size += size;
+            *category_size.entry(category).or_insert(0) += size;
+            *category_count.entry(category).or_insert(0) += 1;
+            largest.push((size, path.clone()));
+            if largest.len() > LARGEST_LIMIT * 4 {
+                largest.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
+                largest.truncate(LARGEST_LIMIT);
+            }
+            if size >= MIN_DUPLICATE_SIZE {
+                size_groups.entry(size).or_default().push(path);
+            }
+            scanned += 1;
+            if let Some(job) = job {
+                if scanned.is_multiple_of(128) {
+                    job.add(128);
+                }
+            }
+        }
+    }
+
+    let mut categories: Vec<CategoryStat> = category_size
+        .into_iter()
+        .map(|(category, size)| CategoryStat {
+            category: category.to_string(),
+            size,
+            count: *category_count.get(category).unwrap_or(&0),
+        })
+        .collect();
+    categories.sort_by_key(|stat| std::cmp::Reverse(stat.size));
+    largest.sort_by_key(|(size, _)| std::cmp::Reverse(*size));
+    largest.truncate(LARGEST_LIMIT);
+    let largest_refs: Vec<FileRef> = largest
+        .into_iter()
+        .map(|(size, path)| make_ref(&path, size))
+        .collect();
+
+    let mut groups: Vec<(u64, Vec<PathBuf>)> = size_groups
+        .into_iter()
+        .filter(|(_, files)| files.len() > 1)
+        .collect();
+    groups.sort_by(|a, b| b.0.cmp(&a.0));
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    for (_, mut files) in groups {
+        if candidates.len() + files.len() > MAX_CANDIDATES {
+            continue;
+        }
+        files.sort();
+        candidates.extend(files);
+        if candidates.len() >= MAX_CANDIDATES {
+            break;
+        }
+    }
+
+    let mut by_hash: HashMap<String, Vec<PathBuf>> = HashMap::new();
+    let mut hashed = 0u64;
+    for path in candidates {
+        if let Some(job) = job {
+            if job.is_cancelled() {
+                return Err("已取消".into());
+            }
+        }
+        if let Ok(value) = crate::vfs::hash(&path.to_string_lossy(), "sha256") {
+            if let Some(hash) = value["hash"].as_str() {
+                by_hash
+                    .entry(hash.to_string())
+                    .or_default()
+                    .push(path);
+            }
+        }
+        hashed += 1;
+        if let Some(job) = job {
+            if hashed.is_multiple_of(32) {
+                job.add(32);
+            }
+        }
+    }
+
+    let mut duplicates: Vec<DuplicateGroup> = Vec::new();
+    for (hash, files) in by_hash {
+        if files.len() < 2 {
+            continue;
+        }
+        let size = crate::vfs::stat(&files[0].to_string_lossy())
+            .map(|entry| entry.size)
+            .unwrap_or(0);
+        duplicates.push(DuplicateGroup {
+            size,
+            hash,
+            files: files.iter().map(|p| make_ref(p, size)).collect(),
+        });
+    }
     duplicates.sort_by_key(|group| std::cmp::Reverse(group.size * (group.files.len() as u64 - 1)));
     duplicates.truncate(DUPLICATE_LIMIT);
 
