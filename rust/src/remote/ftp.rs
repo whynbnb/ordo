@@ -25,6 +25,20 @@ impl FtpRemote {
         let _ = stream
             .get_ref()
             .set_read_timeout(Some(Duration::from_secs(60)));
+        let _ = stream
+            .get_ref()
+            .set_write_timeout(Some(Duration::from_secs(60)));
+        // 数据连接默认的 TcpStream 没有超时；锁屏 / 断网后可能永久阻塞在
+        // 网络工作线程上，导致所有远程操作（包括刷新）都卡死。
+        let connect_timeout = Duration::from_secs(15);
+        let io_timeout = Duration::from_secs(60);
+        stream = stream.passive_stream_builder(move |addr| {
+            let data = std::net::TcpStream::connect_timeout(&addr, connect_timeout)
+                .map_err(suppaftp::FtpError::ConnectionError)?;
+            let _ = data.set_read_timeout(Some(io_timeout));
+            let _ = data.set_write_timeout(Some(io_timeout));
+            Ok(data)
+        });
         let user = if profile.username.is_empty() {
             "anonymous"
         } else {

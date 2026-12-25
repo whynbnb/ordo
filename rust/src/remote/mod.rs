@@ -20,7 +20,7 @@ use std::sync::{Mutex, OnceLock};
 use crate::jobs::Job;
 
 /// 一条连接配置。
-#[derive(Debug, Clone, Serialize, Deserialize, Default)]
+#[derive(Debug, Clone, Serialize, Deserialize, Default, PartialEq)]
 pub struct ProfileSpec {
     #[serde(default)]
     pub id: String,
@@ -574,6 +574,19 @@ fn is_connection_error(message: &str) -> bool {
         "session expired",
         "reauthentication failed",
         "server stopped answering",
+        "status_user_session_deleted",
+        "status_network_name_deleted",
+        "status_network_session_expired",
+        // SFTP：连接 / 通道已关闭时 russh-sftp 的若干错误文本。
+        "sender dropped",
+        "channel not open",
+        "channel send error",
+        // FTP：数据连接读取失败时 suppaftp 以 BadResponse 表示。
+        "invalid syntax",
+        // WebDAV / HTTP：reqwest 的传输层错误文本。
+        "error sending request",
+        "request or response body error",
+        "error decoding response body",
     ]
     .iter()
     .any(|needle| lower.contains(needle))
@@ -604,9 +617,19 @@ fn worker_loop(rx: Receiver<Cmd>) {
     while let Ok(cmd) = rx.recv() {
         match cmd {
             Cmd::SetProfiles(profiles) => {
-                let ids: Vec<String> = profiles.iter().map(|p| p.id.clone()).collect();
-                state.sessions.retain(|id, _| ids.contains(id));
-                state.profiles = profiles.into_iter().map(|p| (p.id.clone(), p)).collect();
+                let next: HashMap<String, ProfileSpec> = profiles
+                    .into_iter()
+                    .map(|p| (p.id.clone(), p))
+                    .collect();
+                // 删除或修改过的连接必须丢弃旧会话，否则修改地址 / 账号 /
+                // 密码后仍会复用旧连接，直到重启进程才生效。
+                let keep: std::collections::HashSet<String> = next
+                    .iter()
+                    .filter(|(id, profile)| state.profiles.get(*id) == Some(*profile))
+                    .map(|(id, _)| id.clone())
+                    .collect();
+                state.sessions.retain(|id, _| keep.contains(id));
+                state.profiles = next;
             }
             Cmd::Disconnect { id, reply } => {
                 state.sessions.remove(&id);
@@ -625,11 +648,11 @@ impl WorkerState {
     fn run(&mut self, op: Op) {
         match op {
             Op::List { id, inner, reply } => {
-                let r = self.with_session(&id, true, |c| c.list(&inner));
+                let r = self.with_session(&id, true, None, |c| c.list(&inner));
                 let _ = reply.send(r);
             }
             Op::Stat { id, inner, reply } => {
-                let r = self.with_session(&id, true, |c| c.stat(&inner));
+                let r = self.with_session(&id, true, None, |c| c.stat(&inner));
                 let _ = reply.send(r);
             }
             Op::Read {
@@ -639,7 +662,10 @@ impl WorkerState {
                 reply,
             } => {
                 let job = crate::jobs::get(job_id);
-                let r = self.with_session(&id, true, |c| c.read_job(&inner, job.as_deref()));
+                let progress = job.as_ref().map(|j| (j.as_ref(), j.progress()));
+                let r = self.with_session(&id, true, progress, |c| {
+                    c.read_job(&inner, job.as_deref())
+                });
                 let _ = reply.send(r);
             }
             Op::DownloadToFile {
@@ -650,7 +676,8 @@ impl WorkerState {
                 reply,
             } => {
                 let job = crate::jobs::get(job_id);
-                let r = self.with_session(&id, true, |c| {
+                let progress = job.as_ref().map(|j| (j.as_ref(), j.progress()));
+                let r = self.with_session(&id, true, progress, |c| {
                     let mut file = std::fs::File::create(&dest)
                         .map_err(|e| format!("写入缓存失败：{e}"))?;
                     let written = c.read_to_writer(&inner, &mut file, job.as_deref())?;
@@ -666,7 +693,7 @@ impl WorkerState {
                 max,
                 reply,
             } => {
-                let r = self.with_session(&id, true, |c| c.read_prefix(&inner, max));
+                let r = self.with_session(&id, true, None, |c| c.read_prefix(&inner, max));
                 let _ = reply.send(r);
             }
             Op::Hash {
@@ -675,7 +702,7 @@ impl WorkerState {
                 algorithm,
                 reply,
             } => {
-                let r = self.with_session(&id, true, |c| {
+                let r = self.with_session(&id, true, None, |c| {
                     let mut writer = HashingWriter::new(&algorithm);
                     c.read_to_writer(&inner, &mut writer, None)?;
                     Ok(writer.finish())
@@ -688,11 +715,11 @@ impl WorkerState {
                 data,
                 reply,
             } => {
-                let r = self.with_session(&id, false, |c| c.write(&inner, &data));
+                let r = self.with_session(&id, false, None, |c| c.write(&inner, &data));
                 let _ = reply.send(r);
             }
             Op::Mkdir { id, inner, reply } => {
-                let r = self.with_session(&id, false, |c| c.mkdir(&inner));
+                let r = self.with_session(&id, false, None, |c| c.mkdir(&inner));
                 let _ = reply.send(r);
             }
             Op::Remove {
@@ -701,7 +728,7 @@ impl WorkerState {
                 is_dir,
                 reply,
             } => {
-                let r = self.with_session(&id, false, |c| c.remove(&inner, is_dir));
+                let r = self.with_session(&id, false, None, |c| c.remove(&inner, is_dir));
                 let _ = reply.send(r);
             }
             Op::Rename {
@@ -710,7 +737,7 @@ impl WorkerState {
                 to,
                 reply,
             } => {
-                let r = self.with_session(&id, false, |c| c.rename(&from, &to));
+                let r = self.with_session(&id, false, None, |c| c.rename(&from, &to));
                 let _ = reply.send(r);
             }
         }
@@ -739,6 +766,7 @@ impl WorkerState {
         &mut self,
         id: &str,
         retry_on_disconnect: bool,
+        retry_progress: Option<(&Job, u64)>,
         mut f: impl FnMut(&mut Box<dyn RemoteFs>) -> Result<R, String>,
     ) -> Result<R, String> {
         self.ensure_session(id)?;
@@ -751,6 +779,11 @@ impl WorkerState {
             Err(error) if retry_on_disconnect && is_connection_error(&error) => {
                 self.sessions.remove(id);
                 self.ensure_session(id)?;
+                // 重试会从文件开头重新读取，进度回退到本次尝试前的值，
+                // 避免失败尝试已累加的字节数造成进度重复计算。
+                if let Some((job, before)) = retry_progress {
+                    job.set_progress(before);
+                }
                 let session = self.sessions.get_mut(id).expect("session just inserted");
                 let retried = f(session);
                 if let Err(error) = &retried {
@@ -884,6 +917,28 @@ mod tests {
         assert!(is_connection_error(
             "读取目录失败：server stopped answering: nothing on the wire for 30s"
         ));
+        assert!(is_connection_error(
+            "读取目录失败：Protocol error: STATUS_USER_SESSION_DELETED during Create"
+        ));
+        assert!(is_connection_error(
+            "读取目录失败：Protocol error: STATUS_NETWORK_SESSION_EXPIRED during QueryDirectory"
+        ));
+        assert!(is_connection_error(
+            "读取目录失败：Client error. (UnexpectedBehavior(\"session closed\"))"
+        ));
+        assert!(is_connection_error(
+            "读取目录失败：Unexpected behavior: sender dropped"
+        ));
+        assert!(is_connection_error(
+            "读取目录失败：client error (SendRequest): connection closed before message completed"
+        ));
+        assert!(is_connection_error(
+            "下载失败：request or response body error for url (http://nas/a)"
+        ));
+        assert!(is_connection_error(
+            "读取目录失败：Response contains an invalid syntax"
+        ));
+        assert!(is_connection_error("读取目录失败：Channel not open"));
         assert!(!is_connection_error("下载失败：404 Not Found"));
         assert!(!is_connection_error("找不到：foo"));
         assert!(!is_connection_error("权限不足"));

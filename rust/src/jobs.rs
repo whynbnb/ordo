@@ -28,6 +28,11 @@ impl Job {
         self.progress.fetch_add(units, Ordering::Relaxed);
     }
 
+    /// 当前已完成的进度。
+    pub fn progress(&self) -> u64 {
+        self.progress.load(Ordering::Relaxed)
+    }
+
     /// 直接设置已完成的进度（用于分块传输的累计字节数）。
     pub fn set_progress(&self, value: u64) {
         self.progress.store(value, Ordering::Relaxed);

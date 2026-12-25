@@ -29,6 +29,25 @@ pub struct WebdavRemote {
     pass: String,
 }
 
+/// 拼接 reqwest / io 错误的完整原因链。
+///
+/// reqwest 的 `Display` 只给出 "error sending request for url (...)" 这类
+/// 摘要，底层原因（连接被关闭、超时等）只在 `source()` 链里；不展开就无法
+/// 识别为连接层错误并自动重连。
+fn describe_error(error: &(dyn std::error::Error + 'static)) -> String {
+    let mut text = error.to_string();
+    let mut source = error.source();
+    while let Some(cause) = source {
+        let part = cause.to_string();
+        if !part.is_empty() && !text.contains(&part) {
+            text.push_str(": ");
+            text.push_str(&part);
+        }
+        source = cause.source();
+    }
+    text
+}
+
 #[derive(Default)]
 struct DavItem {
     href: String,
@@ -43,7 +62,7 @@ impl WebdavRemote {
             .danger_accept_invalid_certs(profile.insecure_tls)
             .connect_timeout(Duration::from_secs(15))
             .build()
-            .map_err(|e| format!("初始化 HTTP 客户端失败：{e}"))?;
+            .map_err(|e| format!("初始化 HTTP 客户端失败：{}", describe_error(&e)))?;
         Ok(WebdavRemote {
             client,
             base: build_base(profile),
@@ -81,12 +100,12 @@ impl WebdavRemote {
             .header("Content-Type", "application/xml; charset=utf-8")
             .body(PROPFIND_BODY)
             .send()
-            .map_err(|e| format!("WebDAV 请求失败：{e}"))?;
+            .map_err(|e| format!("WebDAV 请求失败：{}", describe_error(&e)))?;
         let status = response.status();
         if !status.is_success() {
             return Err(format!("WebDAV 返回 {status}"));
         }
-        let text = response.text().map_err(|e| format!("读取响应失败：{e}"))?;
+        let text = response.text().map_err(|e| format!("读取响应失败：{}", describe_error(&e)))?;
         Ok(parse_multistatus(&text))
     }
 }
@@ -101,7 +120,7 @@ impl RemoteFs for WebdavRemote {
             .header("Content-Type", "application/xml; charset=utf-8")
             .body(PROPFIND_BODY)
             .send()
-            .map_err(|e| format!("WebDAV 连接测试失败：{e}"))?;
+            .map_err(|e| format!("WebDAV 连接测试失败：{}", describe_error(&e)))?;
         let status = response.status();
         if status.is_success() {
             Ok(())
@@ -156,12 +175,12 @@ impl RemoteFs for WebdavRemote {
         let response = self
             .request("GET", &url)
             .send()
-            .map_err(|e| format!("下载失败：{e}"))?;
+            .map_err(|e| format!("下载失败：{}", describe_error(&e)))?;
         let status = response.status();
         if !status.is_success() {
             return Err(format!("下载失败：{status}"));
         }
-        let bytes = response.bytes().map_err(|e| format!("读取失败：{e}"))?;
+        let bytes = response.bytes().map_err(|e| format!("读取失败：{}", describe_error(&e)))?;
         Ok(bytes.to_vec())
     }
 
@@ -176,7 +195,7 @@ impl RemoteFs for WebdavRemote {
         let mut response = self
             .request("GET", &url)
             .send()
-            .map_err(|e| format!("下载失败：{e}"))?;
+            .map_err(|e| format!("下载失败：{}", describe_error(&e)))?;
         let status = response.status();
         if !status.is_success() {
             return Err(format!("下载失败：{status}"));
@@ -187,7 +206,7 @@ impl RemoteFs for WebdavRemote {
         loop {
             let read = response
                 .read(&mut buffer)
-                .map_err(|e| format!("读取失败：{e}"))?;
+                .map_err(|e| format!("读取失败：{}", describe_error(&e)))?;
             if read == 0 {
                 break;
             }
@@ -209,7 +228,7 @@ impl RemoteFs for WebdavRemote {
             .request("GET", &url)
             .header("Range", format!("bytes=0-{}", max_bytes - 1))
             .send()
-            .map_err(|e| format!("下载失败：{e}"))?;
+            .map_err(|e| format!("下载失败：{}", describe_error(&e)))?;
         let status = response.status();
         if status.as_u16() == 416 {
             return Ok(Vec::new());
@@ -221,7 +240,7 @@ impl RemoteFs for WebdavRemote {
         response
             .take(max_bytes)
             .read_to_end(&mut data)
-            .map_err(|e| format!("读取失败：{e}"))?;
+            .map_err(|e| format!("读取失败：{}", describe_error(&e)))?;
         Ok(data)
     }
 
@@ -238,7 +257,7 @@ impl RemoteFs for WebdavRemote {
         let mut response = self
             .request("GET", &url)
             .send()
-            .map_err(|e| format!("下载失败：{e}"))?;
+            .map_err(|e| format!("下载失败：{}", describe_error(&e)))?;
         let status = response.status();
         if !status.is_success() {
             return Err(format!("下载失败：{status}"));
@@ -251,7 +270,7 @@ impl RemoteFs for WebdavRemote {
         loop {
             let read = response
                 .read(&mut buffer)
-                .map_err(|e| format!("读取失败：{e}"))?;
+                .map_err(|e| format!("读取失败：{}", describe_error(&e)))?;
             if read == 0 {
                 break;
             }
@@ -274,7 +293,7 @@ impl RemoteFs for WebdavRemote {
             .request("PUT", &url)
             .body(data.to_vec())
             .send()
-            .map_err(|e| format!("上传失败：{e}"))?;
+            .map_err(|e| format!("上传失败：{}", describe_error(&e)))?;
         let status = response.status();
         if status.is_success() {
             Ok(())
@@ -288,7 +307,7 @@ impl RemoteFs for WebdavRemote {
         let response = self
             .request("MKCOL", &url)
             .send()
-            .map_err(|e| format!("创建目录失败：{e}"))?;
+            .map_err(|e| format!("创建目录失败：{}", describe_error(&e)))?;
         let status = response.status();
         if status.is_success() {
             Ok(())
@@ -302,7 +321,7 @@ impl RemoteFs for WebdavRemote {
         let response = self
             .request("DELETE", &url)
             .send()
-            .map_err(|e| format!("删除失败：{e}"))?;
+            .map_err(|e| format!("删除失败：{}", describe_error(&e)))?;
         let status = response.status();
         if status.is_success() {
             Ok(())
@@ -319,7 +338,7 @@ impl RemoteFs for WebdavRemote {
             .header("Destination", to_url)
             .header("Overwrite", "T")
             .send()
-            .map_err(|e| format!("重命名失败：{e}"))?;
+            .map_err(|e| format!("重命名失败：{}", describe_error(&e)))?;
         let status = response.status();
         if status.is_success() {
             Ok(())
