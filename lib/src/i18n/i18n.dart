@@ -330,6 +330,7 @@ const Map<String, String> enTranslations = {
   '搜索': 'Search',
   '搜索文件内容': 'Search file contents',
   '支持 AES 加密': 'AES encryption supported',
+  '位置': 'Locations',
   '收藏': 'Bookmarks',
   '文件': 'File',
   '文件保存在应用私有目录，其它应用与文件管理器无法直接访问。':

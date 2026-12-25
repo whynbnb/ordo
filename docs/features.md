@@ -58,8 +58,10 @@
 - Drag files from other apps (e.g. the gallery) into an Ordo window and they are copied into the folder you are viewing.
 
 **Tablet & wide screens**
-- Responsive layout for tablets, foldables, split-screen and landscape windows: the home page becomes a two-column dashboard, file lists switch to two / three columns and grids scale their tile size, and Settings switches to two columns on large screens.
-- Secondary pages (search results, briefcase, file server, analyzer, settings, pickers, etc.) keep readable centered content on wide screens instead of stretching edge to edge; the briefcase uses a left settings / right sync-plan two-pane layout.
+- Responsive layout for tablets, foldables, split-screen and landscape windows: the home page becomes a two-column dashboard, file lists switch to two / three columns and grids scale their tile size, and Settings switches to two columns from 980dp.
+- On screens at least 1000dp wide the browser adds a persistent left **Locations** sidebar with storage volumes and favorites for one-tap navigation inside the current tab; entering multi-select hides it so the file area uses the full width.
+- Secondary pages (search results, briefcase, file server, analyzer, settings, pickers, etc.) keep readable centered content on wide screens instead of stretching edge to edge; the briefcase uses a left settings / right sync-plan two-pane layout, and the file server and storage analyzer also split into two columns on wide screens.
+- File / directory pickers show folders and files in two columns on tablets (three columns on large screens); folder rows stay compact and grow with the system font scale.
 - Action menus and bottom sheets turn into centered, width-limited dialogs on tablets; ordinary dialogs are capped at a readable width, and viewer text / audio content is centered with a comfortable line length.
 - The browser selection bar, clipboard bar and tab bar center their controls on wide screens. Orientation changes and split-screen resizing are supported without locking orientation.
 
@@ -136,8 +138,10 @@
 - 在分屏 / 多窗口下，把相册等其它应用的文件直接拖入安序窗口，即可复制到当前浏览的目录。
 
 **平板与宽屏**
-- 面向平板、折叠屏、分屏与横屏窗口的响应式布局：首页在宽屏变为左右两栏面板，文件列表自动切换为两 / 三栏，网格按屏幕宽度调整格子大小，设置页在大屏上分两栏显示。
-- 搜索、公文包、文件服务器、存储分析、设置、文件 / 目录选择器等页面在宽屏下保持居中且限制可读宽度，不再从一边拉到另一边；公文包在平板上采用左侧设置、右侧同步计划的两栏布局。
+- 面向平板、折叠屏、分屏与横屏窗口的响应式布局：首页在宽屏变为左右两栏面板，文件列表自动切换为两 / 三栏，网格按屏幕宽度调整格子大小，设置页在 980dp 起分两栏显示。
+- 宽度不小于 1000dp 时，浏览页左侧固定显示「位置」侧栏（存储卷与收藏），不离开当前标签即可一键跳转；进入多选后自动隐藏侧栏，把宽度让给文件区域。
+- 搜索、公文包、文件服务器、存储分析、设置、文件 / 目录选择器等页面在宽屏下保持居中且限制可读宽度，不再从一边拉到另一边；公文包在平板上采用左侧设置、右侧同步计划的两栏布局，文件服务器与存储分析在宽屏下也分为两栏。
+- 文件 / 目录选择器在平板上以两栏（大屏三栏）显示文件夹与文件；行高保持紧凑并随系统字体缩放调整。
 - 操作菜单与底部面板在平板上改为居中且限制宽高的对话框；普通对话框限制在可读宽度内，文本查看与音频播放内容居中并控制行宽。
 - 浏览页多选操作栏、剪贴板栏与标签栏在宽屏下居中排列；支持旋转屏幕与分屏调整大小，不锁定方向。
 

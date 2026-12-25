@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'responsive.dart';
@@ -104,7 +106,7 @@ class _DirectoryPickerState extends State<_DirectoryPicker> {
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 840),
+                constraints: const BoxConstraints(maxWidth: 1120),
                 child: Text(
                   _path,
                   maxLines: 1,
@@ -132,35 +134,53 @@ class _DirectoryPickerState extends State<_DirectoryPicker> {
         ),
       );
     }
-    return ListView(
-      padding: EdgeInsets.symmetric(
-        horizontal: ordoContentInsets(
-          context,
-          maxWidth: 840,
-          top: 0,
-          bottom: 0,
-        ).left,
-      ),
-      children: [
-        if (_path != '/')
-          ListTile(
-            leading: const Icon(Icons.arrow_upward_rounded),
-            title: Text(tr('上级目录')),
-            onTap: _goUp,
+    final tiles = <Widget>[
+      if (_path != '/')
+        ListTile(
+          leading: const Icon(Icons.arrow_upward_rounded),
+          title: Text(tr('上级目录')),
+          onTap: _goUp,
+        ),
+      for (final dir in _dirs)
+        ListTile(
+          leading: Icon(
+            Icons.folder_rounded,
+            color: Theme.of(context).colorScheme.primary,
           ),
-        for (final dir in _dirs)
-          ListTile(
-            leading: Icon(
-              Icons.folder_rounded,
-              color: Theme.of(context).colorScheme.primary,
-            ),
-            title: Text(dir.name),
-            trailing: const Icon(Icons.chevron_right_rounded),
-            onTap: () => _enter(dir.path),
+          title: Text(dir.name, maxLines: 1, overflow: TextOverflow.ellipsis),
+          trailing: const Icon(Icons.chevron_right_rounded),
+          onTap: () => _enter(dir.path),
+        ),
+      if (_dirs.isEmpty && _path == '/') ListTile(title: Text(tr('没有可进入的子目录'))),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final columns = width >= ordoLargeBreakpoint
+            ? 3
+            : (width >= 720 ? 2 : 1);
+        final horizontal = width >= ordoMediumBreakpoint
+            ? math.max(16.0, (width - 1120) / 2)
+            : 0.0;
+        if (columns == 1) {
+          return ListView(
+            padding: EdgeInsets.symmetric(horizontal: horizontal),
+            children: tiles,
+          );
+        }
+        final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+        final rowExtent = 64 + (textScale.clamp(1.0, 2.0) - 1.0) * 32;
+        return GridView.builder(
+          padding: EdgeInsets.fromLTRB(horizontal, 4, horizontal, 24),
+          gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: columns,
+            mainAxisExtent: rowExtent,
+            crossAxisSpacing: 12,
           ),
-        if (_dirs.isEmpty && _path == '/')
-          ListTile(title: Text(tr('没有可进入的子目录'))),
-      ],
+          itemCount: tiles.length,
+          itemBuilder: (context, index) => tiles[index],
+        );
+      },
     );
   }
 }

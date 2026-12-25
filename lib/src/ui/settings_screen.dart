@@ -369,7 +369,7 @@ class _SettingsScreenState extends State<SettingsScreen> {
       appBar: AppBar(title: Text(tr('设置'))),
       body: LayoutBuilder(
         builder: (context, constraints) {
-          if (constraints.maxWidth >= 1080) {
+          if (constraints.maxWidth >= 980) {
             final horizontal = math.max(
               24.0,
               (constraints.maxWidth - 1120) / 2,

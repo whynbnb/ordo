@@ -23,6 +23,7 @@ import '../state/transfer_queue.dart';
 import '../state/view_store.dart';
 import 'archive_actions.dart';
 import 'briefcase_screen.dart';
+import 'browser_sidebar.dart';
 import 'archive_viewer.dart';
 import 'dialogs.dart';
 import 'drop_overlay.dart';
@@ -111,6 +112,10 @@ class _BrowserScreenState extends State<BrowserScreen>
   /// 文件列表滚动位置（用于返回时恢复）。
   final ScrollController _scroll = ScrollController();
 
+  /// 宽屏侧栏使用的存储卷列表。
+  List<StorageRoot> _sidebarRoots = const [];
+  bool _sidebarRootsLoaded = false;
+
   bool get _canGoBack => _historyIndex > 0;
   bool get _canGoForward => _historyIndex < _history.length - 1;
 
@@ -139,6 +144,7 @@ class _BrowserScreenState extends State<BrowserScreen>
     ViewStore.instance.loadIfNeeded();
     FavoritesStore.instance.loadIfNeeded();
     LabelStore.instance.loadIfNeeded();
+    _loadSidebarRoots();
     widget.controller?._attach(_handleBack);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -179,7 +185,24 @@ class _BrowserScreenState extends State<BrowserScreen>
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     // 恢复前台时重新声明拖放目标，确保跨应用拖入落在当前浏览的目录。
-    if (state == AppLifecycleState.resumed) _updateDropTarget();
+    if (state == AppLifecycleState.resumed) {
+      _updateDropTarget();
+      _loadSidebarRoots();
+    }
+  }
+
+  Future<void> _loadSidebarRoots() async {
+    try {
+      final roots = await _service.storageRoots();
+      if (!mounted) return;
+      setState(() {
+        _sidebarRoots = roots;
+        _sidebarRootsLoaded = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _sidebarRootsLoaded = true);
+    }
   }
 
   @override
@@ -329,14 +352,34 @@ class _BrowserScreenState extends State<BrowserScreen>
           },
           child: Scaffold(
             appBar: _buildAppBar(context),
-            body: Stack(
-              children: [
-                RefreshIndicator(
-                  onRefresh: _controller.refresh,
-                  child: _buildBody(context),
-                ),
-                const DropOverlay(),
-              ],
+            body: LayoutBuilder(
+              builder: (context, constraints) {
+                final content = Stack(
+                  children: [
+                    RefreshIndicator(
+                      onRefresh: _controller.refresh,
+                      child: _buildBody(context),
+                    ),
+                    const DropOverlay(),
+                  ],
+                );
+                final showSidebar =
+                    !_controller.selectionMode &&
+                    constraints.maxWidth >= ordoBrowserSidebarBreakpoint;
+                if (!showSidebar) return content;
+                return Row(
+                  children: [
+                    BrowserSidebar(
+                      currentPath: _path,
+                      roots: _sidebarRoots,
+                      rootsLoading: !_sidebarRootsLoaded,
+                      onNavigate: _navigateToPath,
+                    ),
+                    const VerticalDivider(width: 1, thickness: 1),
+                    Expanded(child: content),
+                  ],
+                );
+              },
             ),
             bottomNavigationBar: _buildBottomBar(context),
           ),

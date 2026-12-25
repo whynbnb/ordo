@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -216,6 +217,199 @@ class _ServerScreenState extends State<ServerScreen> {
   @override
   Widget build(BuildContext context) {
     final running = _status?.running ?? false;
+    final scheme = Theme.of(context).colorScheme;
+
+    final left = <Widget>[
+      if (_error != null)
+        Padding(
+          padding: const EdgeInsets.only(bottom: 12),
+          child: Text(_error!, style: TextStyle(color: scheme.error)),
+        ),
+      if (running) _statusCard(context, _status!),
+      _section(tr('共享目录')),
+      Card(
+        elevation: 0,
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        child: ListTile(
+          leading: const Icon(Icons.folder_rounded),
+          title: Text(
+            _root.text.isEmpty ? tr('未选择') : _root.text,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          trailing: TextButton(
+            onPressed: _busy ? null : _pickRoot,
+            child: Text(tr('选择')),
+          ),
+        ),
+      ),
+      const SizedBox(height: 8),
+      _section(tr('协议')),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('HTTP / WebDAV'),
+        subtitle: Text(tr('浏览器访问，可映射为网络驱动器')),
+        value: _http,
+        onChanged: _busy ? null : (value) => setState(() => _http = value),
+      ),
+      if (_http) _portField(_httpPort, tr('HTTP 端口'), tr('默认 8080')),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: const Text('FTP'),
+        subtitle: Text(tr('供 FTP 客户端 / 文件管理器连接')),
+        value: _ftp,
+        onChanged: _busy ? null : (value) => setState(() => _ftp = value),
+      ),
+      if (_ftp) _portField(_ftpPort, tr('FTP 端口'), tr('默认 2121')),
+      const SizedBox(height: 8),
+      _section(tr('访问控制')),
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(tr('需要用户名与密码')),
+        value: _auth,
+        onChanged: _busy ? null : (value) => setState(() => _auth = value),
+      ),
+      if (_auth) ...[
+        _textField(_username, tr('用户名')),
+        _textField(_password, tr('密码'), obscure: true),
+      ],
+      SwitchListTile(
+        contentPadding: EdgeInsets.zero,
+        title: Text(tr('只读模式')),
+        subtitle: Text(tr('仅允许浏览与下载，禁止上传 / 删除')),
+        value: _readOnly,
+        onChanged: _busy ? null : (value) => setState(() => _readOnly = value),
+      ),
+    ];
+
+    final right = <Widget>[
+      const SizedBox(height: 8),
+      Row(
+        children: [
+          Expanded(child: _section(tr('多用户'))),
+          TextButton.icon(
+            onPressed: _busy ? null : () => _editUser(),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: Text(tr('添加用户')),
+          ),
+        ],
+      ),
+      Text(
+        _users.isEmpty
+            ? tr('未配置多用户时，使用上方的单账号（若启用）。')
+            : tr('已启用多用户：上方单账号设置不再生效；每个账号可限定子目录与只读。'),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: scheme.onSurfaceVariant),
+      ),
+      for (var i = 0; i < _users.length; i++)
+        Card(
+          elevation: 0,
+          margin: const EdgeInsets.only(top: 8),
+          color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+          child: ListTile(
+            leading: const Icon(Icons.person_rounded),
+            title: Text(_users[i].username),
+            subtitle: Text(
+              '${_users[i].path.isEmpty ? tr('根目录') : _users[i].path}'
+              '${_users[i].readOnly ? tr(' · 只读') : ''}',
+            ),
+            trailing: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                IconButton(
+                  tooltip: tr('编辑'),
+                  icon: const Icon(Icons.edit_outlined, size: 18),
+                  onPressed: _busy ? null : () => _editUser(i),
+                ),
+                IconButton(
+                  tooltip: tr('删除'),
+                  icon: const Icon(Icons.delete_outline_rounded, size: 18),
+                  onPressed: _busy ? null : () => _removeUser(i),
+                ),
+              ],
+            ),
+          ),
+        ),
+      const SizedBox(height: 20),
+      FilledButton.icon(
+        onPressed: _busy ? null : (running ? _stop : _start),
+        icon: Icon(
+          running
+              ? Icons.stop_circle_outlined
+              : Icons.play_circle_outline_rounded,
+        ),
+        label: Text(running ? tr('停止服务器') : tr('启动服务器')),
+      ),
+      const SizedBox(height: 12),
+      Text(
+        tr('提示：其他设备需与本机处于同一局域网。FTP 为明文传输，请仅在可信网络中使用。'),
+        style: Theme.of(context).textTheme.bodySmall
+            ?.copyWith(color: scheme.onSurfaceVariant),
+      ),
+      if (running) ...[
+        const SizedBox(height: 8),
+        Row(
+          children: [
+            Expanded(child: _section(tr('访问日志'))),
+            TextButton.icon(
+              onPressed: _refreshLog,
+              icon: const Icon(Icons.refresh_rounded, size: 18),
+              label: Text(tr('刷新')),
+            ),
+            IconButton(
+              tooltip: tr('清空'),
+              onPressed: _clearLog,
+              icon: const Icon(Icons.cleaning_services_outlined, size: 20),
+            ),
+          ],
+        ),
+        if ((_log?.clients ?? const []).isNotEmpty)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 8),
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              children: [
+                for (final client in _log!.clients)
+                  Chip(
+                    visualDensity: VisualDensity.compact,
+                    label: Text(
+                      '${client.protocol.toUpperCase()} '
+                      '${client.address} · ${client.requests}',
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        if ((_log?.entries ?? const []).isEmpty)
+          Text(
+            tr('暂无访问记录'),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: scheme.onSurfaceVariant),
+          )
+        else
+          for (final entry in _log!.entries.take(50))
+            ListTile(
+              dense: true,
+              contentPadding: EdgeInsets.zero,
+              leading: Text(
+                entry.protocol.toUpperCase(),
+                style: Theme.of(context).textTheme.labelSmall,
+              ),
+              title: Text(
+                entry.path.isEmpty
+                    ? entry.action
+                    : '${entry.action} ${entry.path}',
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+              subtitle: Text(
+                '${entry.client} · ${formatDate(entry.time)} · '
+                '${entry.status}',
+              ),
+            ),
+      ],
+    ];
 
     return Scaffold(
       appBar: AppBar(
@@ -230,225 +424,54 @@ class _ServerScreenState extends State<ServerScreen> {
       ),
       body: _busy && _status == null
           ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: ordoContentInsets(
-                context,
-                maxWidth: 860,
-                top: 12,
-                bottom: 32,
-              ),
-              children: [
-                if (_error != null)
-                  Padding(
-                    padding: const EdgeInsets.only(bottom: 12),
-                    child: Text(
-                      _error!,
-                      style: TextStyle(
-                        color: Theme.of(context).colorScheme.error,
-                      ),
+          : LayoutBuilder(
+              builder: (context, constraints) {
+                if (constraints.maxWidth >= 980) {
+                  final horizontal = math.max(
+                    24.0,
+                    (constraints.maxWidth - 1240) / 2,
+                  );
+                  return ListView(
+                    padding: EdgeInsets.fromLTRB(
+                      horizontal,
+                      12,
+                      horizontal,
+                      32,
                     ),
-                  ),
-                if (running) _statusCard(context, _status!),
-                _section(tr('共享目录')),
-                Card(
-                  elevation: 0,
-                  color: Theme.of(context).colorScheme.surfaceContainerHighest
-                      .withValues(alpha: 0.5),
-                  child: ListTile(
-                    leading: const Icon(Icons.folder_rounded),
-                    title: Text(
-                      _root.text.isEmpty ? tr('未选择') : _root.text,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    trailing: TextButton(
-                      onPressed: _busy ? null : _pickRoot,
-                      child: Text(tr('选择')),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                _section(tr('协议')),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('HTTP / WebDAV'),
-                  subtitle: Text(tr('浏览器访问，可映射为网络驱动器')),
-                  value: _http,
-                  onChanged: _busy
-                      ? null
-                      : (value) => setState(() => _http = value),
-                ),
-                if (_http) _portField(_httpPort, tr('HTTP 端口'), tr('默认 8080')),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: const Text('FTP'),
-                  subtitle: Text(tr('供 FTP 客户端 / 文件管理器连接')),
-                  value: _ftp,
-                  onChanged: _busy
-                      ? null
-                      : (value) => setState(() => _ftp = value),
-                ),
-                if (_ftp) _portField(_ftpPort, tr('FTP 端口'), tr('默认 2121')),
-                const SizedBox(height: 8),
-                _section(tr('访问控制')),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(tr('需要用户名与密码')),
-                  value: _auth,
-                  onChanged: _busy
-                      ? null
-                      : (value) => setState(() => _auth = value),
-                ),
-                if (_auth) ...[
-                  _textField(_username, tr('用户名')),
-                  _textField(_password, tr('密码'), obscure: true),
-                ],
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
-                  title: Text(tr('只读模式')),
-                  subtitle: Text(tr('仅允许浏览与下载，禁止上传 / 删除')),
-                  value: _readOnly,
-                  onChanged: _busy
-                      ? null
-                      : (value) => setState(() => _readOnly = value),
-                ),
-                const SizedBox(height: 8),
-                Row(
-                  children: [
-                    Expanded(child: _section(tr('多用户'))),
-                    TextButton.icon(
-                      onPressed: _busy ? null : () => _editUser(),
-                      icon: const Icon(Icons.add_rounded, size: 18),
-                      label: Text(tr('添加用户')),
-                    ),
-                  ],
-                ),
-                Text(
-                  _users.isEmpty
-                      ? tr('未配置多用户时，使用上方的单账号（若启用）。')
-                      : tr('已启用多用户：上方单账号设置不再生效；每个账号可限定子目录与只读。'),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                for (var i = 0; i < _users.length; i++)
-                  Card(
-                    elevation: 0,
-                    margin: const EdgeInsets.only(top: 8),
-                    color: Theme.of(context).colorScheme.surfaceContainerHighest
-                        .withValues(alpha: 0.5),
-                    child: ListTile(
-                      leading: const Icon(Icons.person_rounded),
-                      title: Text(_users[i].username),
-                      subtitle: Text(
-                        '${_users[i].path.isEmpty ? tr('根目录') : _users[i].path}'
-                        '${_users[i].readOnly ? tr(' · 只读') : ''}',
-                      ),
-                      trailing: Row(
-                        mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          IconButton(
-                            tooltip: tr('编辑'),
-                            icon: const Icon(Icons.edit_outlined, size: 18),
-                            onPressed: _busy ? null : () => _editUser(i),
-                          ),
-                          IconButton(
-                            tooltip: tr('删除'),
-                            icon: const Icon(
-                              Icons.delete_outline_rounded,
-                              size: 18,
+                          Expanded(
+                            flex: 11,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: left,
                             ),
-                            onPressed: _busy ? null : () => _removeUser(i),
+                          ),
+                          const SizedBox(width: 32),
+                          Expanded(
+                            flex: 10,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: right,
+                            ),
                           ),
                         ],
-                      ),
-                    ),
-                  ),
-                const SizedBox(height: 20),
-                FilledButton.icon(
-                  onPressed: _busy ? null : (running ? _stop : _start),
-                  icon: Icon(
-                    running
-                        ? Icons.stop_circle_outlined
-                        : Icons.play_circle_outline_rounded,
-                  ),
-                  label: Text(running ? tr('停止服务器') : tr('启动服务器')),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  tr('提示：其他设备需与本机处于同一局域网。FTP 为明文传输，请仅在可信网络中使用。'),
-                  style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                    color: Theme.of(context).colorScheme.onSurfaceVariant,
-                  ),
-                ),
-                if (running) ...[
-                  const SizedBox(height: 8),
-                  Row(
-                    children: [
-                      Expanded(child: _section(tr('访问日志'))),
-                      TextButton.icon(
-                        onPressed: _refreshLog,
-                        icon: const Icon(Icons.refresh_rounded, size: 18),
-                        label: Text(tr('刷新')),
-                      ),
-                      IconButton(
-                        tooltip: tr('清空'),
-                        onPressed: _clearLog,
-                        icon: const Icon(
-                          Icons.cleaning_services_outlined,
-                          size: 20,
-                        ),
                       ),
                     ],
+                  );
+                }
+                return ListView(
+                  padding: ordoContentInsets(
+                    context,
+                    maxWidth: 860,
+                    top: 12,
+                    bottom: 32,
                   ),
-                  if ((_log?.clients ?? const []).isNotEmpty)
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: Wrap(
-                        spacing: 8,
-                        runSpacing: 4,
-                        children: [
-                          for (final client in _log!.clients)
-                            Chip(
-                              visualDensity: VisualDensity.compact,
-                              label: Text(
-                                '${client.protocol.toUpperCase()} '
-                                '${client.address} · ${client.requests}',
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                  if ((_log?.entries ?? const []).isEmpty)
-                    Text(
-                      tr('暂无访问记录'),
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(context).colorScheme.onSurfaceVariant,
-                      ),
-                    )
-                  else
-                    for (final entry in _log!.entries.take(50))
-                      ListTile(
-                        dense: true,
-                        contentPadding: EdgeInsets.zero,
-                        leading: Text(
-                          entry.protocol.toUpperCase(),
-                          style: Theme.of(context).textTheme.labelSmall,
-                        ),
-                        title: Text(
-                          entry.path.isEmpty
-                              ? entry.action
-                              : '${entry.action} ${entry.path}',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                        ),
-                        subtitle: Text(
-                          '${entry.client} · ${formatDate(entry.time)} · '
-                          '${entry.status}',
-                        ),
-                      ),
-                ],
-              ],
+                  children: [...left, ...right],
+                );
+              },
             ),
     );
   }

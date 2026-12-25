@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:ordo/src/core/models.dart';
+import 'package:ordo/src/ui/browser_sidebar.dart';
 import 'package:ordo/src/ui/responsive.dart';
 
 void main() {
@@ -88,6 +90,53 @@ void main() {
         .descendant(of: find.byType(Dialog), matching: find.byType(Material))
         .first;
     expect(tester.getSize(surface).width, lessThanOrEqualTo(560));
+  });
+
+  testWidgets('browser sidebar lists storage roots and navigates', (
+    tester,
+  ) async {
+    String? navigatedPath;
+    String? navigatedTitle;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Row(
+            children: [
+              BrowserSidebar(
+                currentPath: '/storage/emulated/0/Download',
+                roots: const [
+                  StorageRoot(
+                    name: 'TestRoot',
+                    path: '/storage/emulated/0',
+                    kind: 'internal',
+                    total: 100,
+                    free: 50,
+                    removable: false,
+                    readable: true,
+                  ),
+                ],
+                rootsLoading: false,
+                onNavigate: (path, title) {
+                  navigatedPath = path;
+                  navigatedTitle = title;
+                },
+              ),
+              const Expanded(child: SizedBox.shrink()),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.text('TestRoot'), findsOneWidget);
+    final tile = tester.widget<ListTile>(
+      find.ancestor(of: find.text('TestRoot'), matching: find.byType(ListTile)),
+    );
+    expect(tile.selected, isTrue);
+    await tester.tap(find.text('TestRoot'));
+    await tester.pump();
+    expect(navigatedPath, '/storage/emulated/0');
+    expect(navigatedTitle, 'TestRoot');
   });
 
   testWidgets(

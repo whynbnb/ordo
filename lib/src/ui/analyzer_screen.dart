@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 
 import 'responsive.dart';
@@ -283,29 +285,32 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(32),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(
-              Icons.pie_chart_outline_rounded,
-              size: 56,
-              color: scheme.primary,
-            ),
-            const SizedBox(height: 16),
-            Text(tr('分析存储占用'), style: Theme.of(context).textTheme.titleLarge),
-            const SizedBox(height: 8),
-            Text(
-              tr('目录：{_root}\n统计分类占用、最大文件与重复文件。', {'_root': _root}),
-              textAlign: TextAlign.center,
-              style: TextStyle(color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 24),
-            FilledButton.icon(
-              onPressed: _run,
-              icon: const Icon(Icons.search_rounded),
-              label: Text(tr('开始分析')),
-            ),
-          ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 460),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.pie_chart_outline_rounded,
+                size: 56,
+                color: scheme.primary,
+              ),
+              const SizedBox(height: 16),
+              Text(tr('分析存储占用'), style: Theme.of(context).textTheme.titleLarge),
+              const SizedBox(height: 8),
+              Text(
+                tr('目录：{_root}\n统计分类占用、最大文件与重复文件。', {'_root': _root}),
+                textAlign: TextAlign.center,
+                style: TextStyle(color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 24),
+              FilledButton.icon(
+                onPressed: _run,
+                icon: const Icon(Icons.search_rounded),
+                label: Text(tr('开始分析')),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -314,68 +319,111 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
   Widget _buildResult(BuildContext context) {
     final result = _result!;
     final scheme = Theme.of(context).colorScheme;
-    return ListView(
-      padding: ordoContentInsets(context, maxWidth: 960, top: 12, bottom: 32),
-      children: [
-        Card(
-          elevation: 0,
-          color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tr('已用 {p0}', {'p0': formatBytes(result.totalSize)}),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  tr('{p0} 个文件 · {p1} 个文件夹\n{p2}', {
-                    'p0': result.fileCount,
-                    'p1': result.dirCount,
-                    'p2': result.root,
-                  }),
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
-            ),
+    final left = <Widget>[
+      Card(
+        elevation: 0,
+        color: scheme.surfaceContainerHighest.withValues(alpha: 0.5),
+        child: Padding(
+          padding: const EdgeInsets.all(16),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                tr('已用 {p0}', {'p0': formatBytes(result.totalSize)}),
+                style: Theme.of(context).textTheme.titleLarge,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                tr('{p0} 个文件 · {p1} 个文件夹\n{p2}', {
+                  'p0': result.fileCount,
+                  'p1': result.dirCount,
+                  'p2': result.root,
+                }),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+            ],
           ),
         ),
-        if (result.categories.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          _sectionTitle(context, tr('分类占用')),
-          const SizedBox(height: 8),
-          for (final stat in result.categories)
-            _categoryRow(context, stat, result.totalSize),
-        ],
-        if (result.largest.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          _sectionTitle(context, tr('最大文件')),
-          const SizedBox(height: 4),
-          Text(
-            tr('点击文件可打开、分享或删除'),
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: scheme.onSurfaceVariant),
-          ),
-          for (final file in result.largest) _fileTile(context, file),
-        ],
-        if (result.duplicates.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          _sectionTitle(context, tr('重复文件')),
-          const SizedBox(height: 8),
-          for (final group in result.duplicates) _duplicateCard(context, group),
-        ],
-        if (result.duplicates.isEmpty)
-          Padding(
-            padding: const EdgeInsets.only(top: 16),
-            child: Text(
-              tr('未发现重复文件。'),
-              style: TextStyle(color: scheme.onSurfaceVariant),
-            ),
-          ),
+      ),
+      if (result.categories.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        _sectionTitle(context, tr('分类占用')),
+        const SizedBox(height: 8),
+        for (final stat in result.categories)
+          _categoryRow(context, stat, result.totalSize),
       ],
+    ];
+    final right = <Widget>[
+      if (result.largest.isNotEmpty) ...[
+        _sectionTitle(context, tr('最大文件')),
+        const SizedBox(height: 4),
+        Text(
+          tr('点击文件可打开、分享或删除'),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: scheme.onSurfaceVariant),
+        ),
+        for (final file in result.largest) _fileTile(context, file),
+      ],
+      if (result.duplicates.isNotEmpty) ...[
+        const SizedBox(height: 16),
+        _sectionTitle(context, tr('重复文件')),
+        const SizedBox(height: 8),
+        for (final group in result.duplicates) _duplicateCard(context, group),
+      ],
+      if (result.duplicates.isEmpty)
+        Padding(
+          padding: const EdgeInsets.only(top: 20),
+          child: Text(
+            tr('未发现重复文件。'),
+            style: TextStyle(color: scheme.onSurfaceVariant),
+          ),
+        ),
+    ];
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= 960) {
+          final horizontal = math.max(24.0, (constraints.maxWidth - 1240) / 2);
+          return ListView(
+            padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 32),
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    flex: 9,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: left,
+                    ),
+                  ),
+                  const SizedBox(width: 28),
+                  Expanded(
+                    flex: 11,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      children: right,
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          );
+        }
+        return ListView(
+          padding: ordoContentInsets(
+            context,
+            maxWidth: 960,
+            top: 12,
+            bottom: 32,
+          ),
+          children: [
+            ...left,
+            if (left.isNotEmpty && right.isNotEmpty) const SizedBox(height: 16),
+            ...right,
+          ],
+        );
+      },
     );
   }
 
