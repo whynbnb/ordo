@@ -170,26 +170,29 @@ class _CoreErrorScreen extends StatelessWidget {
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              const Icon(Icons.memory_rounded, size: 56),
-              const SizedBox(height: 16),
-              Text(
-                tr('无法加载 Rust 核心'),
-                style: Theme.of(context).textTheme.titleLarge,
-              ),
-              const SizedBox(height: 12),
-              Text(
-                message,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const Icon(Icons.memory_rounded, size: 56),
+                const SizedBox(height: 16),
+                Text(
+                  tr('无法加载 Rust 核心'),
+                  style: Theme.of(context).textTheme.titleLarge,
                 ),
-              ),
-              const SizedBox(height: 24),
-              FilledButton.tonal(onPressed: onRetry, child: Text(tr('重试'))),
-            ],
+                const SizedBox(height: 12),
+                Text(
+                  message,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  ),
+                ),
+                const SizedBox(height: 24),
+                FilledButton.tonal(onPressed: onRetry, child: Text(tr('重试'))),
+              ],
+            ),
           ),
         ),
       ),
@@ -209,38 +212,46 @@ class _PermissionScreen extends StatelessWidget {
       body: Center(
         child: Padding(
           padding: const EdgeInsets.all(32),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                padding: const EdgeInsets.all(20),
-                decoration: BoxDecoration(
-                  color: scheme.primaryContainer,
-                  shape: BoxShape.circle,
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 480),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  padding: const EdgeInsets.all(20),
+                  decoration: BoxDecoration(
+                    color: scheme.primaryContainer,
+                    shape: BoxShape.circle,
+                  ),
+                  child: Icon(
+                    Icons.folder_shared_rounded,
+                    size: 48,
+                    color: scheme.onPrimaryContainer,
+                  ),
                 ),
-                child: Icon(
-                  Icons.folder_shared_rounded,
-                  size: 48,
-                  color: scheme.onPrimaryContainer,
+                const SizedBox(height: 24),
+                Text(
+                  tr('需要存储权限'),
+                  style: Theme.of(context).textTheme.headlineSmall,
                 ),
-              ),
-              const SizedBox(height: 24),
-              Text(tr('需要存储权限'), style: Theme.of(context).textTheme.headlineSmall),
-              const SizedBox(height: 12),
-              Text(
-                tr('安序需要「所有文件访问权限」来浏览和管理设备上的文件。所有读取与修改都由本地 Rust 核心完成，不会上传任何数据。'),
-                textAlign: TextAlign.center,
-                style: TextStyle(color: scheme.onSurfaceVariant),
-              ),
-              const SizedBox(height: 28),
-              SizedBox(
-                width: double.infinity,
-                child: FilledButton(
-                  onPressed: onRequest,
-                  child: Text(tr('前往授权')),
+                const SizedBox(height: 12),
+                Text(
+                  tr(
+                    '安序需要「所有文件访问权限」来浏览和管理设备上的文件。所有读取与修改都由本地 Rust 核心完成，不会上传任何数据。',
+                  ),
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
-              ),
-            ],
+                const SizedBox(height: 28),
+                SizedBox(
+                  width: double.infinity,
+                  child: FilledButton(
+                    onPressed: onRequest,
+                    child: Text(tr('前往授权')),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

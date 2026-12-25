@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../core/format.dart';
 import '../state/transfer_queue.dart';
 import '../i18n/i18n.dart';
@@ -56,6 +58,12 @@ class _TransferScreenState extends State<TransferScreen> {
               ),
             )
           : ListView.separated(
+              padding: ordoContentInsets(
+                context,
+                maxWidth: 900,
+                top: 0,
+                bottom: 24,
+              ),
               itemCount: tasks.length,
               separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (context, index) => _taskTile(context, tasks[index]),
@@ -70,7 +78,9 @@ class _TransferScreenState extends State<TransferScreen> {
         task.isMove ? Icons.drive_file_move_rounded : Icons.copy_rounded,
         color: scheme.primary,
       ),
-      title: Text(tr('{p0} {p1} 项', {'p0': task.label, 'p1': task.sources.length})),
+      title: Text(
+        tr('{p0} {p1} 项', {'p0': task.label, 'p1': task.sources.length}),
+      ),
       subtitle: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [

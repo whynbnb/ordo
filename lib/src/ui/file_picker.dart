@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../core/models.dart';
 import '../core/ordo_exception.dart';
 import '../services/ordo_service.dart';
@@ -94,11 +96,16 @@ class _FilePickerState extends State<_FilePicker> {
             width: double.infinity,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
             color: Theme.of(context).colorScheme.surfaceContainerHighest,
-            child: Text(
-              _path,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.bodySmall,
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 840),
+                child: Text(
+                  _path,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: Theme.of(context).textTheme.bodySmall,
+                ),
+              ),
             ),
           ),
           Expanded(child: _buildList()),
@@ -120,6 +127,14 @@ class _FilePickerState extends State<_FilePicker> {
       );
     }
     return ListView(
+      padding: EdgeInsets.symmetric(
+        horizontal: ordoContentInsets(
+          context,
+          maxWidth: 840,
+          top: 0,
+          bottom: 0,
+        ).left,
+      ),
       children: [
         if (_path != '/')
           ListTile(
@@ -137,8 +152,14 @@ class _FilePickerState extends State<_FilePicker> {
                   ? Theme.of(context).colorScheme.primary
                   : Theme.of(context).colorScheme.onSurfaceVariant,
             ),
-            title: Text(entry.name, maxLines: 1, overflow: TextOverflow.ellipsis),
-            trailing: entry.isDir ? const Icon(Icons.chevron_right_rounded) : null,
+            title: Text(
+              entry.name,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+            ),
+            trailing: entry.isDir
+                ? const Icon(Icons.chevron_right_rounded)
+                : null,
             onTap: () => entry.isDir
                 ? _enter(entry.path)
                 : Navigator.of(context).pop(entry.path),

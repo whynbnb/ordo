@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../state/home_layout.dart';
 import '../i18n/i18n.dart';
 
@@ -101,7 +103,12 @@ class _HomeLayoutScreenState extends State<HomeLayoutScreen> {
       body: !_ready
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
+              padding: ordoContentInsets(
+                context,
+                maxWidth: 820,
+                top: 8,
+                bottom: 32,
+              ),
               children: [
                 _header(tr('工具')),
                 for (var i = 0; i < _toolOrder.length; i++) _toolRow(i),
@@ -118,9 +125,8 @@ class _HomeLayoutScreenState extends State<HomeLayoutScreen> {
       padding: const EdgeInsets.symmetric(vertical: 8),
       child: Text(
         title,
-        style: Theme.of(
-          context,
-        ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+        style: Theme.of(context).textTheme.titleMedium
+            ?.copyWith(fontWeight: FontWeight.w600),
       ),
     );
   }
@@ -131,9 +137,8 @@ class _HomeLayoutScreenState extends State<HomeLayoutScreen> {
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 8),
-      color: Theme.of(
-        context,
-      ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+      color: Theme.of(context).colorScheme.surfaceContainerHighest
+          .withValues(alpha: 0.5),
       child: ListTile(
         leading: Switch(
           value: _visibleTools.contains(id),
@@ -154,14 +159,10 @@ class _HomeLayoutScreenState extends State<HomeLayoutScreen> {
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
         ),
-        trailing: _moveButtons(
-          index,
-          _toolOrder.length,
-          (delta) {
-            _move(_toolOrder, index, delta);
-            _saveTools();
-          },
-        ),
+        trailing: _moveButtons(index, _toolOrder.length, (delta) {
+          _move(_toolOrder, index, delta);
+          _saveTools();
+        }),
       ),
     );
   }
@@ -171,9 +172,8 @@ class _HomeLayoutScreenState extends State<HomeLayoutScreen> {
     return Card(
       elevation: 0,
       margin: const EdgeInsets.only(bottom: 8),
-      color: Theme.of(
-        context,
-      ).colorScheme.surfaceContainerHighest.withValues(alpha: 0.5),
+      color: Theme.of(context).colorScheme.surfaceContainerHighest
+          .withValues(alpha: 0.5),
       child: ListTile(
         leading: Switch(
           value: _visibleQuick.contains(id),

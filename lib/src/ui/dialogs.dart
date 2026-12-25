@@ -6,6 +6,7 @@ import '../core/format.dart';
 import '../core/models.dart';
 import '../services/ordo_service.dart';
 import 'entry_visuals.dart';
+import 'responsive.dart';
 import '../i18n/i18n.dart';
 
 /// 文本输入对话框，用于新建 / 重命名。
@@ -116,7 +117,7 @@ Future<bool> showConfirmDialog(
 }
 
 Future<void> showDetailsSheet(BuildContext context, FileEntry entry) {
-  return showModalBottomSheet<void>(
+  return showAdaptiveSheet<void>(
     context: context,
     showDragHandle: true,
     isScrollControlled: true,
@@ -277,12 +278,8 @@ Future<bool?> confirmDelete(
         title: Text(tr('删除')),
         content: Text(
           allowTrash
-              ? tr('确定删除选中的 {p0} 项吗？\n移入回收站后可在「回收站」中恢复。', {
-                  'p0': count,
-                })
-              : tr('确定删除选中的 {p0} 项吗？\n网络位置不支持回收站，将永久删除。', {
-                  'p0': count,
-                }),
+              ? tr('确定删除选中的 {p0} 项吗？\n移入回收站后可在「回收站」中恢复。', {'p0': count})
+              : tr('确定删除选中的 {p0} 项吗？\n网络位置不支持回收站，将永久删除。', {'p0': count}),
         ),
         actions: [
           TextButton(
@@ -511,7 +508,10 @@ class _FolderSizeDialogState extends State<_FolderSizeDialog> {
                 ),
                 const SizedBox(height: 10),
                 Text(
-                  tr('{p0} 个文件 · {p1} 个文件夹', {'p0': _result!.files, 'p1': _result!.dirs}),
+                  tr('{p0} 个文件 · {p1} 个文件夹', {
+                    'p0': _result!.files,
+                    'p1': _result!.dirs,
+                  }),
                   style: TextStyle(color: scheme.onSurfaceVariant),
                 ),
               ],

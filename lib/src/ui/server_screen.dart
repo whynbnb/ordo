@@ -8,6 +8,7 @@ import '../core/models.dart';
 import '../services/ordo_service.dart';
 import 'directory_picker.dart';
 import 'qr_dialog.dart';
+import 'responsive.dart';
 import '../i18n/i18n.dart';
 import 'snack.dart';
 
@@ -230,7 +231,12 @@ class _ServerScreenState extends State<ServerScreen> {
       body: _busy && _status == null
           ? const Center(child: CircularProgressIndicator())
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              padding: ordoContentInsets(
+                context,
+                maxWidth: 860,
+                top: 12,
+                bottom: 32,
+              ),
               children: [
                 if (_error != null)
                   Padding(

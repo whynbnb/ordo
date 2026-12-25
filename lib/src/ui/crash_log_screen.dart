@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../core/format.dart';
 import '../core/models.dart';
 import '../services/ordo_service.dart';
@@ -100,7 +102,12 @@ class _CrashLogScreenState extends State<CrashLogScreen> {
           : _log.text.isEmpty
           ? Center(child: Text(tr('暂无日志')))
           : ListView(
-              padding: const EdgeInsets.all(16),
+              padding: ordoContentInsets(
+                context,
+                maxWidth: 960,
+                top: 16,
+                bottom: 32,
+              ),
               children: [
                 Text(
                   tr('共 {p0} 行 · {p1}', {'p0': _log.lines, 'p1': _log.path}),
@@ -109,10 +116,7 @@ class _CrashLogScreenState extends State<CrashLogScreen> {
                 const SizedBox(height: 12),
                 SelectableText(
                   _log.text,
-                  style: const TextStyle(
-                    fontFamily: 'monospace',
-                    fontSize: 12,
-                  ),
+                  style: const TextStyle(fontFamily: 'monospace', fontSize: 12),
                 ),
               ],
             ),

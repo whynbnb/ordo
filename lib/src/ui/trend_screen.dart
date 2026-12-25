@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../core/format.dart';
 import '../core/models.dart';
 import '../services/ordo_service.dart';
@@ -117,7 +119,12 @@ class _TrendScreenState extends State<TrendScreen> {
               ),
             )
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              padding: ordoContentInsets(
+                context,
+                maxWidth: 900,
+                top: 12,
+                bottom: 32,
+              ),
               children: [
                 _summary(context),
                 const SizedBox(height: 16),
@@ -162,16 +169,19 @@ class _TrendScreenState extends State<TrendScreen> {
           children: [
             Text(
               formatBytes(latest.bytes),
-              style: Theme.of(
-                context,
-              ).textTheme.headlineSmall?.copyWith(fontWeight: FontWeight.w600),
+              style: Theme.of(context).textTheme.headlineSmall
+                  ?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 4),
             Text(tr('当前：{p0} 个文件', {'p0': latest.files})),
             if (previous != null) ...[
               const SizedBox(height: 4),
               Text(
-                tr('较上次：{sign}{p1}{p2}', {'sign': sign, 'p1': formatBytes(delta.abs()), 'p2': delta < 0 ? tr('（减少）') : (delta > 0 ? tr('（增加）') : '')}),
+                tr('较上次：{sign}{p1}{p2}', {
+                  'sign': sign,
+                  'p1': formatBytes(delta.abs()),
+                  'p2': delta < 0 ? tr('（减少）') : (delta > 0 ? tr('（增加）') : ''),
+                }),
                 style: TextStyle(color: deltaColor),
               ),
             ],
@@ -190,8 +200,10 @@ class _TrendScreenState extends State<TrendScreen> {
       height: 140,
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final barWidth =
-              (constraints.maxWidth / _history.length).clamp(4.0, 48.0);
+          final barWidth = (constraints.maxWidth / _history.length).clamp(
+            4.0,
+            48.0,
+          );
           return SingleChildScrollView(
             scrollDirection: Axis.horizontal,
             child: Row(

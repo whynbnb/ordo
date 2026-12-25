@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../core/models.dart';
 import '../i18n/i18n.dart';
 
@@ -116,7 +118,7 @@ class _ConnectionEditScreenState extends State<_ConnectionEditScreen> {
         actions: [TextButton(onPressed: _submit, child: Text(tr('保存')))],
       ),
       body: ListView(
-        padding: const EdgeInsets.all(16),
+        padding: ordoContentInsets(context, maxWidth: 720, top: 16, bottom: 32),
         children: [
           Center(
             child: SegmentedButton<String>(
@@ -142,7 +144,12 @@ class _ConnectionEditScreenState extends State<_ConnectionEditScreen> {
             keyboardType: TextInputType.number,
           ),
           _field(_username, tr('用户名'), Icons.person_outline_rounded),
-          _field(_password, tr('密码'), Icons.lock_outline_rounded, obscure: true),
+          _field(
+            _password,
+            tr('密码'),
+            Icons.lock_outline_rounded,
+            obscure: true,
+          ),
           if (_kind == 'smb') ...[
             _field(
               _share,

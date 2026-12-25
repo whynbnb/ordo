@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../core/file_types.dart';
 import '../core/format.dart';
 import '../core/models.dart';
@@ -69,7 +71,9 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
       final result = await _service.delete(paths, toTrash: true);
       if (!mounted) return;
       _snack(
-        result.trashed > 0 ? tr('已移入回收站 {p0} 个', {'p0': result.trashed}) : tr('删除失败'),
+        result.trashed > 0
+            ? tr('已移入回收站 {p0} 个', {'p0': result.trashed})
+            : tr('删除失败'),
         errors: result.errors,
       );
       await _run();
@@ -83,7 +87,7 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
   // -------------------------------------------------------------------------
 
   Future<void> _showFileActions(AnalysisFile file) async {
-    final action = await showModalBottomSheet<String>(
+    final action = await showAdaptiveSheet<String>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) {
@@ -93,7 +97,10 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
             mainAxisSize: MainAxisSize.min,
             children: [
               ListTile(
-                leading: Icon(_categoryIcon(file.category), color: scheme.primary),
+                leading: Icon(
+                  _categoryIcon(file.category),
+                  color: scheme.primary,
+                ),
                 title: Text(
                   file.name,
                   maxLines: 1,
@@ -202,7 +209,10 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
       final parts = <String>[];
       if (result.trashed > 0) parts.add(tr('已移入回收站'));
       if (result.deleted > 0) parts.add(tr('已永久删除'));
-      _snack(parts.isEmpty ? tr('删除失败') : parts.join('，'), errors: result.errors);
+      _snack(
+        parts.isEmpty ? tr('删除失败') : parts.join('，'),
+        errors: result.errors,
+      );
       await _run();
     } catch (error) {
       _snack('$error');
@@ -305,7 +315,7 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
     final result = _result!;
     final scheme = Theme.of(context).colorScheme;
     return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+      padding: ordoContentInsets(context, maxWidth: 960, top: 12, bottom: 32),
       children: [
         Card(
           elevation: 0,
@@ -321,7 +331,11 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
                 ),
                 const SizedBox(height: 4),
                 Text(
-                  tr('{p0} 个文件 · {p1} 个文件夹\n{p2}', {'p0': result.fileCount, 'p1': result.dirCount, 'p2': result.root}),
+                  tr('{p0} 个文件 · {p1} 个文件夹\n{p2}', {
+                    'p0': result.fileCount,
+                    'p1': result.dirCount,
+                    'p2': result.root,
+                  }),
                   style: Theme.of(context).textTheme.bodySmall
                       ?.copyWith(color: scheme.onSurfaceVariant),
                 ),
@@ -452,13 +466,18 @@ class _AnalyzerScreenState extends State<AnalyzerScreen> {
               children: [
                 Expanded(
                   child: Text(
-                    tr('{p0} 个相同文件 · 每个 {p1}', {'p0': group.files.length, 'p1': formatBytes(group.size)}),
+                    tr('{p0} 个相同文件 · 每个 {p1}', {
+                      'p0': group.files.length,
+                      'p1': formatBytes(group.size),
+                    }),
                     style: const TextStyle(fontWeight: FontWeight.w600),
                   ),
                 ),
                 TextButton(
                   onPressed: () => _cleanGroup(group),
-                  child: Text(tr('清理 {p0}', {'p0': formatBytes(group.reclaimable)})),
+                  child: Text(
+                    tr('清理 {p0}', {'p0': formatBytes(group.reclaimable)}),
+                  ),
                 ),
               ],
             ),

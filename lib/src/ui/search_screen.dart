@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -7,6 +8,7 @@ import '../services/ordo_service.dart';
 import '../state/saved_searches.dart';
 import 'entry_tile.dart';
 import 'open_entry.dart';
+import 'responsive.dart';
 import '../i18n/i18n.dart';
 
 class SearchScreen extends StatefulWidget {
@@ -94,7 +96,7 @@ class _SearchScreenState extends State<SearchScreen> {
   void _rerun() => _run(_textController.text.trim());
 
   Future<void> _openFilters() async {
-    final result = await showModalBottomSheet<SearchOptions>(
+    final result = await showAdaptiveSheet<SearchOptions>(
       context: context,
       isScrollControlled: true,
       builder: (_) => _FilterSheet(initial: _options),
@@ -131,7 +133,8 @@ class _SearchScreenState extends State<SearchScreen> {
             child: Text(tr('取消')),
           ),
           FilledButton(
-            onPressed: () => Navigator.pop(dialogContext, controller.text.trim()),
+            onPressed: () =>
+                Navigator.pop(dialogContext, controller.text.trim()),
             child: Text(tr('保存')),
           ),
         ],
@@ -148,13 +151,15 @@ class _SearchScreenState extends State<SearchScreen> {
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
-      ..showSnackBar(SnackBar(content: Text(tr('已保存「{name}」', {'name': name}))));
+      ..showSnackBar(
+        SnackBar(content: Text(tr('已保存「{name}」', {'name': name}))),
+      );
   }
 
   Future<void> _showSaved() async {
     await SavedSearchStore.instance.loadIfNeeded();
     if (!mounted) return;
-    await showModalBottomSheet<void>(
+    await showAdaptiveSheet<void>(
       context: context,
       builder: (sheetContext) => ListenableBuilder(
         listenable: SavedSearchStore.instance,
@@ -171,10 +176,7 @@ class _SearchScreenState extends State<SearchScreen> {
           return ListView(
             shrinkWrap: true,
             children: [
-              ListTile(
-                dense: true,
-                title: Text(tr('已保存的搜索')),
-              ),
+              ListTile(dense: true, title: Text(tr('已保存的搜索'))),
               for (final item in items)
                 ListTile(
                   leading: const Icon(Icons.bookmark_outline_rounded),
@@ -192,8 +194,7 @@ class _SearchScreenState extends State<SearchScreen> {
                   },
                   trailing: IconButton(
                     icon: const Icon(Icons.delete_outline_rounded),
-                    onPressed: () =>
-                        SavedSearchStore.instance.remove(item.id),
+                    onPressed: () => SavedSearchStore.instance.remove(item.id),
                   ),
                 ),
             ],
@@ -208,8 +209,12 @@ class _SearchScreenState extends State<SearchScreen> {
     if (options.kind == 'file') parts.add(tr('文件'));
     if (options.kind == 'dir') parts.add(tr('文件夹'));
     if (options.extensions.isNotEmpty) parts.add(options.extensions.join('/'));
-    if (options.minSize > 0) parts.add('≥${options.minSize ~/ (1024 * 1024)}MB');
-    if (options.maxSize > 0) parts.add('≤${options.maxSize ~/ (1024 * 1024)}MB');
+    if (options.minSize > 0) {
+      parts.add('≥${options.minSize ~/ (1024 * 1024)}MB');
+    }
+    if (options.maxSize > 0) {
+      parts.add('≤${options.maxSize ~/ (1024 * 1024)}MB');
+    }
     if (options.after > 0) parts.add(tr('按日期'));
     if (options.content) parts.add(tr('含内容'));
     if (options.skipHidden) parts.add(tr('忽略隐藏'));
@@ -331,30 +336,63 @@ class _SearchScreenState extends State<SearchScreen> {
             ),
           ),
         Expanded(
-          child: ListView.builder(
-            itemCount: outcome.entries.length,
-            itemBuilder: (context, index) {
-              final entry = outcome.entries[index];
-              return EntryTile(
-                entry: entry,
-                selectionMode: false,
-                selected: false,
-                onTap: () => openEntry(
-                  context,
-                  entry,
-                  onReturn: () {
-                    if (_textController.text.trim().isNotEmpty ||
-                        _options.hasFilters) {
-                      _rerun();
-                    }
-                  },
+          child: LayoutBuilder(
+            builder: (context, constraints) {
+              final width = constraints.maxWidth;
+              final columns = width >= ordoLargeBreakpoint
+                  ? 3
+                  : (width >= 720 ? 2 : 1);
+              final horizontal = columns == 1
+                  ? (width >= ordoMediumBreakpoint
+                        ? math.max(16.0, (width - 960) / 2)
+                        : 0.0)
+                  : math.max(12.0, (width - 1440) / 2);
+              Widget tile(BuildContext context, int index) {
+                final entry = outcome.entries[index];
+                return EntryTile(
+                  entry: entry,
+                  selectionMode: false,
+                  selected: false,
+                  onTap: () => _openResult(entry),
+                  onLongPress: () => _openResult(entry),
+                );
+              }
+
+              if (columns == 1) {
+                return ListView.builder(
+                  padding: EdgeInsets.symmetric(horizontal: horizontal),
+                  itemCount: outcome.entries.length,
+                  itemBuilder: tile,
+                );
+              }
+              final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+              final rowExtent = 64 + (textScale.clamp(1.0, 2.0) - 1.0) * 32;
+              return GridView.builder(
+                padding: EdgeInsets.fromLTRB(horizontal, 6, horizontal, 24),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  mainAxisExtent: rowExtent,
+                  crossAxisSpacing: 12,
                 ),
-                onLongPress: () => openEntry(context, entry),
+                itemCount: outcome.entries.length,
+                itemBuilder: tile,
               );
             },
           ),
         ),
       ],
+    );
+  }
+
+  Future<void> _openResult(FileEntry entry) {
+    return openEntry(
+      context,
+      entry,
+      onReturn: () {
+        if (_textController.text.trim().isNotEmpty || _options.hasFilters) {
+          _rerun();
+        }
+      },
     );
   }
 }
@@ -463,10 +501,7 @@ class _FilterSheetState extends State<_FilterSheet> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.start,
           children: [
-            Text(
-              tr('过滤条件'),
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
+            Text(tr('过滤条件'), style: Theme.of(context).textTheme.titleMedium),
             const SizedBox(height: 12),
             Text(tr('类型'), style: Theme.of(context).textTheme.labelLarge),
             const SizedBox(height: 6),
@@ -563,10 +598,7 @@ class _FilterSheetState extends State<_FilterSheet> {
                 ),
                 const SizedBox(width: 12),
                 Expanded(
-                  child: FilledButton(
-                    onPressed: _apply,
-                    child: Text(tr('应用')),
-                  ),
+                  child: FilledButton(onPressed: _apply, child: Text(tr('应用'))),
                 ),
               ],
             ),

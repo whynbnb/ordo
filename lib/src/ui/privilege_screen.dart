@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../i18n/i18n.dart';
 import '../state/privilege_store.dart';
 import 'snack.dart';
@@ -77,10 +79,17 @@ class _PrivilegeScreenState extends State<PrivilegeScreen> {
         builder: (context, _) {
           final scheme = Theme.of(context).colorScheme;
           return ListView(
-            padding: const EdgeInsets.all(16),
+            padding: ordoContentInsets(
+              context,
+              maxWidth: 820,
+              top: 16,
+              bottom: 32,
+            ),
             children: [
               Text(
-                tr('用于访问系统限制的目录（如 Android/data、Android/obb）；需要 Root 或 Shizuku。'),
+                tr(
+                  '用于访问系统限制的目录（如 Android/data、Android/obb）；需要 Root 或 Shizuku。',
+                ),
                 style: TextStyle(color: scheme.onSurfaceVariant),
               ),
               const SizedBox(height: 12),
@@ -196,7 +205,9 @@ class _AdbPairDialogState extends State<_AdbPairDialog> {
 
   Future<void> _pair() async {
     final port = int.tryParse(_port.text.trim());
-    if (_host.text.trim().isEmpty || port == null || _code.text.trim().isEmpty) {
+    if (_host.text.trim().isEmpty ||
+        port == null ||
+        _code.text.trim().isEmpty) {
       setState(() => _error = tr('请填写主机、配对端口与验证码'));
       return;
     }

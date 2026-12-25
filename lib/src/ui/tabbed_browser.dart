@@ -236,75 +236,80 @@ class _TabbedBrowserScreenState extends State<TabbedBrowserScreen> {
     return BottomAppBar(
       height: 48,
       padding: EdgeInsets.zero,
-      child: Row(
-        children: [
-          IconButton(
-            tooltip: tr('回到首页'),
-            icon: const Icon(Icons.home_rounded),
-            onPressed: () => Navigator.of(context).pop(),
-          ),
-          Expanded(
-            child: ListView.builder(
-              scrollDirection: Axis.horizontal,
-              itemCount: _tabs.length,
-              itemBuilder: (context, index) {
-                final active = index == _active;
-                return Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 4,
-                    vertical: 6,
-                  ),
-                  child: Material(
-                    color: active
-                        ? scheme.secondaryContainer
-                        : Colors.transparent,
-                    borderRadius: BorderRadius.circular(8),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: () => _selectTab(index),
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        child: Row(
-                          children: [
-                            Text(
-                              _tabs[index].title.isEmpty
-                                  ? tr('浏览')
-                                  : _tabs[index].title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: active
-                                    ? scheme.onSecondaryContainer
-                                    : scheme.onSurfaceVariant,
-                                fontWeight: active
-                                    ? FontWeight.w600
-                                    : FontWeight.normal,
-                              ),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 960),
+          child: Row(
+            children: [
+              IconButton(
+                tooltip: tr('回到首页'),
+                icon: const Icon(Icons.home_rounded),
+                onPressed: () => Navigator.of(context).pop(),
+              ),
+              Expanded(
+                child: ListView.builder(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: _tabs.length,
+                  itemBuilder: (context, index) {
+                    final active = index == _active;
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 4,
+                        vertical: 6,
+                      ),
+                      child: Material(
+                        color: active
+                            ? scheme.secondaryContainer
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(8),
+                          onTap: () => _selectTab(index),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 12),
+                            child: Row(
+                              children: [
+                                Text(
+                                  _tabs[index].title.isEmpty
+                                      ? tr('浏览')
+                                      : _tabs[index].title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: active
+                                        ? scheme.onSecondaryContainer
+                                        : scheme.onSurfaceVariant,
+                                    fontWeight: active
+                                        ? FontWeight.w600
+                                        : FontWeight.normal,
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                InkWell(
+                                  onTap: () => _closeTab(index),
+                                  child: Icon(
+                                    Icons.close_rounded,
+                                    size: 16,
+                                    color: scheme.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(width: 6),
-                            InkWell(
-                              onTap: () => _closeTab(index),
-                              child: Icon(
-                                Icons.close_rounded,
-                                size: 16,
-                                color: scheme.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
+                          ),
                         ),
                       ),
-                    ),
-                  ),
-                );
-              },
-            ),
+                    );
+                  },
+                ),
+              ),
+              IconButton(
+                tooltip: tr('新建标签页'),
+                icon: const Icon(Icons.add_rounded),
+                onPressed: _addTab,
+              ),
+            ],
           ),
-          IconButton(
-            tooltip: tr('新建标签页'),
-            icon: const Icon(Icons.add_rounded),
-            onPressed: _addTab,
-          ),
-        ],
+        ),
       ),
     );
   }

@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../services/ordo_service.dart';
 import 'job_progress.dart';
 import '../i18n/i18n.dart';
@@ -38,7 +40,7 @@ String archiveStem(String name) {
 
 /// 选择压缩格式。
 Future<ArchiveFormat?> pickArchiveFormat(BuildContext context) {
-  return showModalBottomSheet<ArchiveFormat>(
+  return showAdaptiveSheet<ArchiveFormat>(
     context: context,
     showDragHandle: true,
     builder: (sheetContext) => SafeArea(
@@ -143,10 +145,8 @@ Future<CompressRequest?> showCompressDialog(
 }) {
   return showDialog<CompressRequest>(
     context: context,
-    builder: (_) => _CompressDialog(
-      defaultName: defaultName,
-      allowPassword: allowPassword,
-    ),
+    builder: (_) =>
+        _CompressDialog(defaultName: defaultName, allowPassword: allowPassword),
   );
 }
 

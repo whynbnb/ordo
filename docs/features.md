@@ -57,6 +57,12 @@
 - Uncaught Flutter / Dart errors and Rust panics are logged to a file you can view / export / clear from Settings.
 - Drag files from other apps (e.g. the gallery) into an Ordo window and they are copied into the folder you are viewing.
 
+**Tablet & wide screens**
+- Responsive layout for tablets, foldables, split-screen and landscape windows: the home page becomes a two-column dashboard, file lists switch to two / three columns and grids scale their tile size, and Settings switches to two columns on large screens.
+- Secondary pages (search results, briefcase, file server, analyzer, settings, pickers, etc.) keep readable centered content on wide screens instead of stretching edge to edge; the briefcase uses a left settings / right sync-plan two-pane layout.
+- Action menus and bottom sheets turn into centered, width-limited dialogs on tablets; ordinary dialogs are capped at a readable width, and viewer text / audio content is centered with a comfortable line length.
+- The browser selection bar, clipboard bar and tab bar center their controls on wide screens. Orientation changes and split-screen resizing are supported without locking orientation.
+
 ## Notes and limitations
 
 - FTP is plaintext (no FTPS); WebDAV supports HTTPS with an option to trust self-signed certificates. The built-in FTP server is plaintext too — use it on a trusted LAN only.
@@ -128,6 +134,12 @@
 **诊断与拖放**
 - Flutter / Dart 未捕获异常与 Rust panic 会记录到日志文件，可在设置中查看 / 导出 / 清空。
 - 在分屏 / 多窗口下，把相册等其它应用的文件直接拖入安序窗口，即可复制到当前浏览的目录。
+
+**平板与宽屏**
+- 面向平板、折叠屏、分屏与横屏窗口的响应式布局：首页在宽屏变为左右两栏面板，文件列表自动切换为两 / 三栏，网格按屏幕宽度调整格子大小，设置页在大屏上分两栏显示。
+- 搜索、公文包、文件服务器、存储分析、设置、文件 / 目录选择器等页面在宽屏下保持居中且限制可读宽度，不再从一边拉到另一边；公文包在平板上采用左侧设置、右侧同步计划的两栏布局。
+- 操作菜单与底部面板在平板上改为居中且限制宽高的对话框；普通对话框限制在可读宽度内，文本查看与音频播放内容居中并控制行宽。
+- 浏览页多选操作栏、剪贴板栏与标签栏在宽屏下居中排列；支持旋转屏幕与分屏调整大小，不锁定方向。
 
 ## 说明与限制
 

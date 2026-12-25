@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../core/file_types.dart';
 import '../core/format.dart';
 import '../core/models.dart';
@@ -124,12 +126,15 @@ class _ArchiveViewerScreenState extends State<ArchiveViewerScreen> {
       return Center(
         child: Text(
           tr('空归档'),
-          style: TextStyle(color: Theme.of(context).colorScheme.onSurfaceVariant),
+          style: TextStyle(
+            color: Theme.of(context).colorScheme.onSurfaceVariant,
+          ),
         ),
       );
     }
     final scheme = Theme.of(context).colorScheme;
     return ListView.separated(
+      padding: ordoContentInsets(context, maxWidth: 900, top: 0, bottom: 24),
       itemCount: _entries.length + 1,
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, index) {
@@ -137,7 +142,12 @@ class _ArchiveViewerScreenState extends State<ArchiveViewerScreen> {
           return ListTile(
             dense: true,
             leading: const Icon(Icons.info_outline_rounded),
-            title: Text(tr('{p0} 个条目{p1}', {'p0': _entries.length, 'p1': label == null ? '' : ' · $label'})),
+            title: Text(
+              tr('{p0} 个条目{p1}', {
+                'p0': _entries.length,
+                'p1': label == null ? '' : ' · $label',
+              }),
+            ),
           );
         }
         final entry = _entries[index - 1];
@@ -156,7 +166,10 @@ class _ArchiveViewerScreenState extends State<ArchiveViewerScreen> {
               : Text(
                   entry.encrypted
                       ? tr('{p0} · 已加密', {'p0': formatBytes(entry.size)})
-                      : tr('{p0}（压缩后 {p1}）', {'p0': formatBytes(entry.size), 'p1': formatBytes(entry.compressed)}),
+                      : tr('{p0}（压缩后 {p1}）', {
+                          'p0': formatBytes(entry.size),
+                          'p1': formatBytes(entry.compressed),
+                        }),
                 ),
           trailing: entry.isDir
               ? null

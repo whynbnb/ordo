@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../core/format.dart';
 import '../core/models.dart';
 import '../services/ordo_service.dart';
@@ -157,6 +159,7 @@ class _TrashScreenState extends State<TrashScreen> {
     }
 
     return ListView.separated(
+      padding: ordoContentInsets(context, maxWidth: 900, top: 0, bottom: 24),
       itemCount: _entries.length,
       separatorBuilder: (_, _) => const Divider(height: 1),
       itemBuilder: (context, index) {

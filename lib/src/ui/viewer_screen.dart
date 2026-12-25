@@ -11,6 +11,7 @@ import '../services/platform_service.dart';
 import 'dialogs.dart';
 import 'job_progress.dart';
 import 'open_entry.dart';
+import 'responsive.dart';
 import '../i18n/i18n.dart';
 import 'snack.dart';
 
@@ -101,7 +102,9 @@ class _ViewerScreenState extends State<ViewerScreen> {
           const maxPreview = 32 * 1024 * 1024;
           if (widget.entry.size > maxPreview) {
             setState(() {
-              _error = tr('图片过大（{p0}），无法在应用内预览', {'p0': formatBytes(widget.entry.size)});
+              _error = tr('图片过大（{p0}），无法在应用内预览', {
+                'p0': formatBytes(widget.entry.size),
+              });
               _loading = false;
             });
             return;
@@ -295,7 +298,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
           confirmLabel: tr('放弃'),
           destructive: true,
         );
-        if (discard && mounted) Navigator.of(context).pop();
+        if (discard && context.mounted) Navigator.of(context).pop();
       },
       child: Scaffold(
         appBar: AppBar(
@@ -432,9 +435,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
       if (!mounted) return;
       if (result.deleted == 0 && result.trashed == 0) {
         _snack(
-          result.errors.isNotEmpty
-              ? trError(result.errors.first)
-              : tr('删除失败'),
+          result.errors.isNotEmpty ? trError(result.errors.first) : tr('删除失败'),
         );
         return;
       }
@@ -489,8 +490,7 @@ class _ViewerScreenState extends State<ViewerScreen> {
         await runWithJobProgress(
           context,
           tr('正在下载「{name}」', {'name': widget.entry.name}),
-          (jobId) =>
-              _service.copyFile(widget.entry.path, dest, jobId: jobId),
+          (jobId) => _service.copyFile(widget.entry.path, dest, jobId: jobId),
         );
       } else {
         await _service.copyFile(widget.entry.path, dest);
@@ -604,7 +604,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
         Padding(
           padding: const EdgeInsets.symmetric(vertical: 8),
           child: Text(
-            tr('第 {p0} / {_pdfPageCount} 页 · 左右滑动翻页', {'p0': _pdfPageIndex + 1, '_pdfPageCount': _pdfPageCount}),
+            tr('第 {p0} / {_pdfPageCount} 页 · 左右滑动翻页', {
+              'p0': _pdfPageIndex + 1,
+              '_pdfPageCount': _pdfPageCount,
+            }),
             style: Theme.of(context).textTheme.bodySmall?.copyWith(
               color: Theme.of(context).colorScheme.onSurfaceVariant,
             ),
@@ -626,10 +629,8 @@ class _ViewerScreenState extends State<ViewerScreen> {
           child: Image.memory(
             bytes,
             fit: BoxFit.contain,
-            errorBuilder: (context, error, stackTrace) => Text(
-              tr('无法预览此图片'),
-              style: TextStyle(color: Colors.white70),
-            ),
+            errorBuilder: (context, error, stackTrace) =>
+                Text(tr('无法预览此图片'), style: TextStyle(color: Colors.white70)),
           ),
         ),
       ),
@@ -644,47 +645,55 @@ class _ViewerScreenState extends State<ViewerScreen> {
     return Center(
       child: Padding(
         padding: const EdgeInsets.all(24),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.music_note_rounded, size: 72, color: scheme.primary),
-            const SizedBox(height: 20),
-            Text(
-              widget.entry.name,
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: Theme.of(context).textTheme.titleMedium,
-            ),
-            const SizedBox(height: 6),
-            Text(
-              tr('音频 · {p0}', {'p0': mimeOfExtension(widget.entry.extension)}),
-              style: Theme.of(context).textTheme.bodySmall
-                  ?.copyWith(color: scheme.onSurfaceVariant),
-            ),
-            const SizedBox(height: 24),
-            Slider(
-              value: position.toDouble(),
-              max: duration > 0 ? duration.toDouble() : 1,
-              onChanged: duration > 0
-                  ? (value) => setState(() => _positionMs = value.toInt())
-                  : null,
-              onChangeEnd: (value) => PlatformService.audioSeek(value.toInt()),
-            ),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
-              children: [
-                Text(_formatDuration(position)),
-                Text(_formatDuration(duration)),
-              ],
-            ),
-            const SizedBox(height: 8),
-            IconButton.filled(
-              iconSize: 40,
-              onPressed: _audioReady ? _togglePlay : null,
-              icon: Icon(_playing ? Icons.pause_rounded : Icons.play_arrow_rounded),
-            ),
-          ],
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 560),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.music_note_rounded, size: 72, color: scheme.primary),
+              const SizedBox(height: 20),
+              Text(
+                widget.entry.name,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.titleMedium,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                tr('音频 · {p0}', {
+                  'p0': mimeOfExtension(widget.entry.extension),
+                }),
+                style: Theme.of(context).textTheme.bodySmall
+                    ?.copyWith(color: scheme.onSurfaceVariant),
+              ),
+              const SizedBox(height: 24),
+              Slider(
+                value: position.toDouble(),
+                max: duration > 0 ? duration.toDouble() : 1,
+                onChanged: duration > 0
+                    ? (value) => setState(() => _positionMs = value.toInt())
+                    : null,
+                onChangeEnd: (value) =>
+                    PlatformService.audioSeek(value.toInt()),
+              ),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(_formatDuration(position)),
+                  Text(_formatDuration(duration)),
+                ],
+              ),
+              const SizedBox(height: 8),
+              IconButton.filled(
+                iconSize: 40,
+                onPressed: _audioReady ? _togglePlay : null,
+                icon: Icon(
+                  _playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -693,9 +702,10 @@ class _ViewerScreenState extends State<ViewerScreen> {
   Widget _buildText(BuildContext context) {
     final text = _text;
     if (text == null) return const SizedBox.shrink();
+    final horizontal = ordoContentInsets(context, maxWidth: 960).left;
     if (_editMode) {
       return Padding(
-        padding: const EdgeInsets.all(12),
+        padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 12),
         child: TextField(
           controller: _controller,
           maxLines: null,
@@ -724,11 +734,13 @@ class _ViewerScreenState extends State<ViewerScreen> {
             width: double.infinity,
             color: Theme.of(context).colorScheme.secondaryContainer,
             padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-            child: Text(tr('文件较大，仅显示前面部分（共 {p0}）', {'p0': formatBytes(text.size)})),
+            child: Text(
+              tr('文件较大，仅显示前面部分（共 {p0}）', {'p0': formatBytes(text.size)}),
+            ),
           ),
         Expanded(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.all(16),
+            padding: EdgeInsets.fromLTRB(horizontal, 16, horizontal, 24),
             child: SelectableText(
               text.content.isEmpty ? tr('（空文件）') : text.content,
               style: const TextStyle(

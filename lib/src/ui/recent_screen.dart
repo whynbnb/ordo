@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../core/models.dart';
 import '../state/recent_store.dart';
 import 'browser_screen.dart';
@@ -108,6 +110,12 @@ class _RecentScreenState extends State<RecentScreen> {
               ),
             )
           : ListView.separated(
+              padding: ordoContentInsets(
+                context,
+                maxWidth: 900,
+                top: 0,
+                bottom: 24,
+              ),
               itemCount: items.length,
               separatorBuilder: (_, _) => const Divider(height: 1),
               itemBuilder: (context, index) {
@@ -117,7 +125,9 @@ class _RecentScreenState extends State<RecentScreen> {
                     item.isDir
                         ? Icons.folder_rounded
                         : Icons.insert_drive_file_rounded,
-                    color: item.isDir ? scheme.primary : scheme.onSurfaceVariant,
+                    color: item.isDir
+                        ? scheme.primary
+                        : scheme.onSurfaceVariant,
                   ),
                   title: Text(
                     item.name,

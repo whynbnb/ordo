@@ -23,7 +23,7 @@ Ordo Android implements the **Ordoa Briefcase Specification Version 1** used by 
 ## Android implementation notes
 
 - **Core**: `rust/src/briefcase.rs` contains the format, exclusion matcher, scanner, planner, applier and local binding store. FFI exports are `ordo_briefcase_state`, `ordo_briefcase_bind`, `ordo_briefcase_remove`, `ordo_briefcase_set_policy`, `ordo_briefcase_set_exclusions`, `ordo_briefcase_plan`, `ordo_briefcase_apply` and `ordo_briefcase_progress`.
-- **UI**: `lib/src/ui/briefcase_screen.dart` provides create / open-existing binding, binding selector, location and config display, exclusion editor with rescans, conflict policy selector, plan preview, rescan, sync with destructive confirmation when deletions / conflicts exist, cancellation and remove binding. Entry points are **Home → Tools → Briefcase** and the browser overflow menu **Briefcase…** (which uses the current folder as a quick-fill location).
+- **UI**: `lib/src/ui/briefcase_screen.dart` provides create / open-existing binding, binding selector, location and config display, exclusion editor with rescans, conflict policy selector, plan preview, rescan, sync with destructive confirmation when deletions / conflicts exist, cancellation and remove binding. Entry points are **Home → Tools → Briefcase** and the browser overflow menu **Briefcase…** (which uses the current folder as a quick-fill location). On tablets / wide windows the binding settings and sync plan are shown side by side, the create form uses two columns, and the binding picker opens as a centered dialog.
 - **Endpoints**: local folders, high-privilege folders (routed through the existing `vfs` backend) and Ordoa remote connections (WebDAV / FTP / SFTP / SMB); remote endpoints are stored as `<scheme>://<connectionId>/path` URIs.
 - **Copy path**: local-to-local and remote-to-local copies stream in 128 KiB chunks with the SHA-256 computed while copying. Local-to-remote, privileged and remote-to-remote copies currently use the existing Rust buffered remote I/O paths; they still write the reserved temporary file, verify the hash and replace atomically, but remote uploads are not yet streamed chunk-by-chunk.
 - **Case sensitivity**: Android treats every endpoint conservatively as potentially case-insensitive, so paths that differ only by case are rejected instead of risking a silent overwrite on FAT / exFAT USB drives.
@@ -63,7 +63,7 @@ Ordo Android implements the **Ordoa Briefcase Specification Version 1** used by 
 ## Android 实现说明
 
 - **核心**：`rust/src/briefcase.rs` 包含配置格式、排除匹配、扫描、计划、执行与本机绑定存储。FFI 导出为 `ordo_briefcase_state`、`ordo_briefcase_bind`、`ordo_briefcase_remove`、`ordo_briefcase_set_policy`、`ordo_briefcase_set_exclusions`、`ordo_briefcase_plan`、`ordo_briefcase_apply` 与 `ordo_briefcase_progress`。
-- **界面**：`lib/src/ui/briefcase_screen.dart` 提供新建 / 打开已有公文包绑定、绑定切换、位置与配置展示、排除规则编辑与重扫、冲突策略选择、计划预览、重新扫描、含删除 / 冲突时的二次确认同步、取消操作与移除绑定。入口为「首页 → 工具 → 公文包」以及浏览页菜单「公文包…」（会把当前目录作为快速填充位置）。
+- **界面**：`lib/src/ui/briefcase_screen.dart` 提供新建 / 打开已有公文包绑定、绑定切换、位置与配置展示、排除规则编辑与重扫、冲突策略选择、计划预览、重新扫描、含删除 / 冲突时的二次确认同步、取消操作与移除绑定。入口为「首页 → 工具 → 公文包」以及浏览页菜单「公文包…」（会把当前目录作为快速填充位置）。在平板 / 宽屏下绑定设置与同步计划左右分栏显示，新建表单使用两列，绑定选择器改为居中的对话框。
 - **端点**：支持本地文件夹、高权限目录（经现有 `vfs` 路由）以及 Ordoa 远程连接（WebDAV / FTP / SFTP / SMB）；远程端点以 `<scheme>://<连接ID>/路径` URI 形式保存。
 - **复制路径**：本地到本地、远程到本地按 128 KiB 分块流式复制，并在复制过程中计算 SHA-256；本地到远程、高权限目录以及远程到远程目前复用现有 Rust 远程缓冲读写路径，仍会先写保留前缀的临时文件、校验哈希并替换，但远程上传尚未逐块流式化。
 - **大小写处理**：Android 端保守地把所有端点视为可能大小写不敏感，遇到仅大小写不同的路径直接报错，避免在 FAT / exFAT U 盘上静默覆盖。

@@ -14,6 +14,7 @@ lib/                      Flutter UI and FFI bindings
   src/state/              browsing state, sorting prefs, clipboard, connections, drag & drop
   src/i18n/               lightweight zh / en localization
   src/ui/                 screens and widgets
+  src/ui/responsive.dart  window-size breakpoints, adaptive sheets and readable-width helpers
 rust/                     Rust core (cdylib)
   src/lib.rs              C ABI exports and panic guard
   src/api.rs              local filesystem implementation
@@ -83,6 +84,7 @@ lib/                      Flutter 界面与 FFI 绑定
   src/state/              浏览状态、排序偏好、剪贴板、连接配置、拖放
   src/i18n/               轻量中英文本地化
   src/ui/                 各页面与组件
+  src/ui/responsive.dart  窗口宽度断点、自适应面板与可读宽度辅助
 rust/                     Rust 核心（cdylib）
   src/lib.rs              C ABI 导出与 panic 防护
   src/api.rs              本地文件系统实现

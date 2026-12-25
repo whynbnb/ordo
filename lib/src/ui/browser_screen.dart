@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -28,6 +30,7 @@ import 'entry_tile.dart';
 import 'job_progress.dart';
 import 'open_entry.dart';
 import 'path_breadcrumb.dart';
+import 'responsive.dart';
 import 'search_screen.dart';
 import 'transfer_screen.dart';
 import 'viewer_screen.dart';
@@ -458,7 +461,9 @@ class _BrowserScreenState extends State<BrowserScreen>
             ),
             PopupMenuItem(
               value: 'iconSize',
-              child: Text(tr('图标大小（{p0}）', {'p0': ViewStore.instance.iconSizeLabel})),
+              child: Text(
+                tr('图标大小（{p0}）', {'p0': ViewStore.instance.iconSizeLabel}),
+              ),
             ),
             const PopupMenuDivider(),
             PopupMenuItem(value: 'sort', child: Text(tr('排序方式'))),
@@ -528,57 +533,117 @@ class _BrowserScreenState extends State<BrowserScreen>
       );
     }
 
-    if (ViewStore.instance.grid) {
-      return LayoutBuilder(
-        builder: (context, constraints) {
-          final extent = ViewStore.instance.tileExtent;
-          final count = (constraints.maxWidth / extent).floor().clamp(2, 8);
-          return GridView.builder(
-            controller: _scroll,
-            padding: const EdgeInsets.fromLTRB(8, 8, 8, 96),
-            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
-              crossAxisCount: count,
-              childAspectRatio: 0.85,
-            ),
-            itemCount: entries.length,
-            itemBuilder: (context, index) {
-              final entry = entries[index];
-              return GridEntryTile(
-                entry: entry,
-                selectionMode: _controller.selectionMode,
-                selected: _controller.isSelected(entry.path),
-                labelColor: LabelStore.instance.colorFor(entry.path),
-                iconExtent: ViewStore.instance.iconExtent,
-                onTap: () => _controller.selectionMode
-                    ? _controller.toggleSelected(entry.path)
-                    : _openEntry(entry),
-                onLongPress: () => _controller.toggleSelected(entry.path),
-                onMenu: () => _showEntrySheet(entry),
-              );
-            },
-          );
-        },
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        if (ViewStore.instance.grid) {
+          return _buildEntriesGrid(context, entries, width);
+        }
+        return _buildEntriesList(context, entries, width);
+      },
+    );
+  }
+
+  Widget _gridTile(BuildContext context, FileEntry entry) {
+    return GridEntryTile(
+      entry: entry,
+      selectionMode: _controller.selectionMode,
+      selected: _controller.isSelected(entry.path),
+      labelColor: LabelStore.instance.colorFor(entry.path),
+      iconExtent: ViewStore.instance.iconExtent,
+      onTap: () => _controller.selectionMode
+          ? _controller.toggleSelected(entry.path)
+          : _openEntry(entry),
+      onLongPress: () => _controller.toggleSelected(entry.path),
+      onMenu: () => _showEntrySheet(entry),
+    );
+  }
+
+  Widget _listTile(BuildContext context, FileEntry entry) {
+    return EntryTile(
+      entry: entry,
+      selectionMode: _controller.selectionMode,
+      selected: _controller.isSelected(entry.path),
+      labelColor: LabelStore.instance.colorFor(entry.path),
+      onTap: () => _controller.selectionMode
+          ? _controller.toggleSelected(entry.path)
+          : _openEntry(entry),
+      onLongPress: () => _controller.toggleSelected(entry.path),
+      onMenu: () => _showEntrySheet(entry),
+    );
+  }
+
+  Widget _buildEntriesGrid(
+    BuildContext context,
+    List<FileEntry> entries,
+    double width,
+  ) {
+    final baseExtent = ViewStore.instance.tileExtent;
+    final maxExtent = width >= ordoExpandedBreakpoint
+        ? baseExtent * 1.25
+        : baseExtent * 1.08;
+    final horizontal = math.max(12.0, (width - 1440) / 2);
+    return GridView.builder(
+      controller: _scroll,
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(horizontal, 8, horizontal, 96),
+      gridDelegate: SliverGridDelegateWithMaxCrossAxisExtent(
+        maxCrossAxisExtent: maxExtent,
+        mainAxisSpacing: 4,
+        crossAxisSpacing: 6,
+        childAspectRatio: 0.82,
+      ),
+      itemCount: entries.length,
+      itemBuilder: (context, index) => _gridTile(context, entries[index]),
+    );
+  }
+
+  Widget _buildEntriesList(
+    BuildContext context,
+    List<FileEntry> entries,
+    double width,
+  ) {
+    final columns = width >= ordoLargeBreakpoint ? 3 : (width >= 720 ? 2 : 1);
+    final horizontal = columns == 1
+        ? (width >= ordoMediumBreakpoint
+              ? math.max(16.0, (width - 820) / 2)
+              : 8.0)
+        : math.max(12.0, (width - 1440) / 2);
+    final delegate = SliverChildBuilderDelegate(
+      (context, index) => _listTile(context, entries[index]),
+      childCount: entries.length,
+    );
+    if (columns == 1) {
+      return CustomScrollView(
+        controller: _scroll,
+        physics: const AlwaysScrollableScrollPhysics(),
+        slivers: [
+          SliverPadding(
+            padding: EdgeInsets.fromLTRB(horizontal, 0, horizontal, 96),
+            sliver: SliverList(delegate: delegate),
+          ),
+        ],
       );
     }
-
-    return ListView.builder(
+    final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+    final rowExtent = 64 + (textScale.clamp(1.0, 2.0) - 1.0) * 32;
+    return CustomScrollView(
       controller: _scroll,
-      padding: const EdgeInsets.only(bottom: 96),
-      itemCount: entries.length,
-      itemBuilder: (context, index) {
-        final entry = entries[index];
-        return EntryTile(
-          entry: entry,
-          selectionMode: _controller.selectionMode,
-          selected: _controller.isSelected(entry.path),
-          labelColor: LabelStore.instance.colorFor(entry.path),
-          onTap: () => _controller.selectionMode
-              ? _controller.toggleSelected(entry.path)
-              : _openEntry(entry),
-          onLongPress: () => _controller.toggleSelected(entry.path),
-          onMenu: () => _showEntrySheet(entry),
-        );
-      },
+      physics: const AlwaysScrollableScrollPhysics(),
+      slivers: [
+        SliverPadding(
+          padding: EdgeInsets.fromLTRB(horizontal, 6, horizontal, 96),
+          sliver: SliverGrid(
+            gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: columns,
+              mainAxisExtent: rowExtent,
+              crossAxisSpacing: 12,
+              mainAxisSpacing: 0,
+            ),
+            delegate: delegate,
+          ),
+        ),
+      ],
     );
   }
 
@@ -587,30 +652,35 @@ class _BrowserScreenState extends State<BrowserScreen>
       return BottomAppBar(
         height: 64,
         padding: EdgeInsets.zero,
-        child: Row(
-          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-          children: [
-            _BarAction(
-              icon: Icons.ios_share_rounded,
-              label: tr('复制'),
-              onTap: () => _copySelection(move: false),
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 640),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                _BarAction(
+                  icon: Icons.ios_share_rounded,
+                  label: tr('复制'),
+                  onTap: () => _copySelection(move: false),
+                ),
+                _BarAction(
+                  icon: Icons.drive_file_move_rounded,
+                  label: tr('移动'),
+                  onTap: () => _copySelection(move: true),
+                ),
+                _BarAction(
+                  icon: Icons.delete_outline_rounded,
+                  label: tr('删除'),
+                  onTap: _deleteSelection,
+                ),
+                _BarAction(
+                  icon: Icons.more_horiz_rounded,
+                  label: tr('更多'),
+                  onTap: _showSelectionSheet,
+                ),
+              ],
             ),
-            _BarAction(
-              icon: Icons.drive_file_move_rounded,
-              label: tr('移动'),
-              onTap: () => _copySelection(move: true),
-            ),
-            _BarAction(
-              icon: Icons.delete_outline_rounded,
-              label: tr('删除'),
-              onTap: _deleteSelection,
-            ),
-            _BarAction(
-              icon: Icons.more_horiz_rounded,
-              label: tr('更多'),
-              onTap: _showSelectionSheet,
-            ),
-          ],
+          ),
         ),
       );
     }
@@ -622,28 +692,42 @@ class _BrowserScreenState extends State<BrowserScreen>
         color: scheme.surfaceContainerHighest,
         child: SafeArea(
           top: false,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-            child: Row(
-              children: [
-                Icon(
-                  clipboard.isMove
-                      ? Icons.drive_file_move_rounded
-                      : Icons.copy_rounded,
-                  size: 20,
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 840),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 16,
+                  vertical: 10,
                 ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Text(
-                    tr('已{p0} {p1} 项', {'p0': clipboard.isMove ? tr('剪切') : tr('复制'), 'p1': clipboard.count}),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                  ),
+                child: Row(
+                  children: [
+                    Icon(
+                      clipboard.isMove
+                          ? Icons.drive_file_move_rounded
+                          : Icons.copy_rounded,
+                      size: 20,
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Text(
+                        tr('已{p0} {p1} 项', {
+                          'p0': clipboard.isMove ? tr('剪切') : tr('复制'),
+                          'p1': clipboard.count,
+                        }),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    TextButton(
+                      onPressed: clipboard.clear,
+                      child: Text(tr('取消')),
+                    ),
+                    const SizedBox(width: 4),
+                    FilledButton(onPressed: _paste, child: Text(tr('粘贴'))),
+                  ],
                 ),
-                TextButton(onPressed: clipboard.clear, child: Text(tr('取消'))),
-                const SizedBox(width: 4),
-                FilledButton(onPressed: _paste, child: Text(tr('粘贴'))),
-              ],
+              ),
             ),
           ),
         ),
@@ -721,7 +805,7 @@ class _BrowserScreenState extends State<BrowserScreen>
   }
 
   Future<void> _showIconSizeSheet() async {
-    await showModalBottomSheet<void>(
+    await showAdaptiveSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
@@ -764,7 +848,7 @@ class _BrowserScreenState extends State<BrowserScreen>
   }
 
   Future<void> _showSelectByType() async {
-    final category = await showModalBottomSheet<FileCategory>(
+    final category = await showAdaptiveSheet<FileCategory>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
@@ -807,9 +891,7 @@ class _BrowserScreenState extends State<BrowserScreen>
               TextField(
                 controller: daysController,
                 keyboardType: TextInputType.number,
-                decoration: InputDecoration(
-                  labelText: tr('最近 N 天内修改（可空）'),
-                ),
+                decoration: InputDecoration(labelText: tr('最近 N 天内修改（可空）')),
               ),
               TextField(
                 controller: extController,
@@ -1049,7 +1131,12 @@ class _BrowserScreenState extends State<BrowserScreen>
     if (paths.isEmpty) return;
     TransferClipboard.instance.set(paths, move: move);
     _controller.clearSelection();
-    _snack(tr('已{p0} {p1} 项', {'p0': move ? tr('剪切') : tr('复制'), 'p1': paths.length}));
+    _snack(
+      tr('已{p0} {p1} 项', {
+        'p0': move ? tr('剪切') : tr('复制'),
+        'p1': paths.length,
+      }),
+    );
   }
 
   Future<void> _deleteSelection() async {
@@ -1117,8 +1204,12 @@ class _BrowserScreenState extends State<BrowserScreen>
           title: Text(tr('删除')),
           content: Text(
             allowTrash
-                ? tr('确定删除选中的 {p0} 项吗？\n移入回收站后可在「回收站」中恢复。', {'p0': paths.length})
-                : tr('确定删除选中的 {p0} 项吗？\n网络位置不支持回收站，将永久删除。', {'p0': paths.length}),
+                ? tr('确定删除选中的 {p0} 项吗？\n移入回收站后可在「回收站」中恢复。', {
+                    'p0': paths.length,
+                  })
+                : tr('确定删除选中的 {p0} 项吗？\n网络位置不支持回收站，将永久删除。', {
+                    'p0': paths.length,
+                  }),
           ),
           actions: [
             TextButton(
@@ -1145,9 +1236,16 @@ class _BrowserScreenState extends State<BrowserScreen>
       _controller.clearSelection();
       await _controller.refresh();
       final parts = <String>[];
-      if (result.trashed > 0) parts.add(tr('移入回收站 {p0} 项', {'p0': result.trashed}));
-      if (result.deleted > 0) parts.add(tr('永久删除 {p0} 项', {'p0': result.deleted}));
-      _snack(parts.isEmpty ? tr('删除失败') : parts.join('，'), errors: result.errors);
+      if (result.trashed > 0) {
+        parts.add(tr('移入回收站 {p0} 项', {'p0': result.trashed}));
+      }
+      if (result.deleted > 0) {
+        parts.add(tr('永久删除 {p0} 项', {'p0': result.deleted}));
+      }
+      _snack(
+        parts.isEmpty ? tr('删除失败') : parts.join('，'),
+        errors: result.errors,
+      );
     } catch (error) {
       _snack('$error');
     }
@@ -1170,7 +1268,11 @@ class _BrowserScreenState extends State<BrowserScreen>
   void _copyPath(List<String> paths) {
     if (paths.isEmpty) return;
     Clipboard.setData(ClipboardData(text: paths.join('\n')));
-    _snack(paths.length == 1 ? tr('已复制路径') : tr('已复制 {p0} 条路径', {'p0': paths.length}));
+    _snack(
+      paths.length == 1
+          ? tr('已复制路径')
+          : tr('已复制 {p0} 条路径', {'p0': paths.length}),
+    );
   }
 
   Future<void> _createShortcut(FileEntry entry) async {
@@ -1184,7 +1286,7 @@ class _BrowserScreenState extends State<BrowserScreen>
     final current = paths.length == 1
         ? LabelStore.instance.indexFor(paths.first)
         : null;
-    final choice = await showModalBottomSheet<int>(
+    final choice = await showAdaptiveSheet<int>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) {
@@ -1251,7 +1353,7 @@ class _BrowserScreenState extends State<BrowserScreen>
 
   Future<void> _showCreateSheet() async {
     final clipboard = TransferClipboard.instance;
-    await showModalBottomSheet<void>(
+    await showAdaptiveSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) {
@@ -1300,7 +1402,7 @@ class _BrowserScreenState extends State<BrowserScreen>
   }
 
   Future<void> _showSortSheet() async {
-    await showModalBottomSheet<void>(
+    await showAdaptiveSheet<void>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) {
@@ -1342,7 +1444,7 @@ class _BrowserScreenState extends State<BrowserScreen>
   }
 
   Future<void> _showEntrySheet(FileEntry entry) async {
-    await showModalBottomSheet<void>(
+    await showAdaptiveSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,
@@ -1523,7 +1625,7 @@ class _BrowserScreenState extends State<BrowserScreen>
   }
 
   Future<void> _showSelectionSheet() async {
-    await showModalBottomSheet<void>(
+    await showAdaptiveSheet<void>(
       context: context,
       showDragHandle: true,
       isScrollControlled: true,

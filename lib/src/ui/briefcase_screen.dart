@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -9,6 +10,7 @@ import '../i18n/i18n.dart';
 import '../services/ordo_service.dart';
 import '../state/connections.dart';
 import 'directory_picker.dart';
+import 'responsive.dart';
 
 const String _defaultExclusions = '.DS_Store\nThumbs.db\ndesktop.ini\n*.tmp';
 
@@ -719,7 +721,7 @@ class _BriefcaseScreenState extends State<BriefcaseScreen> {
 
   Future<void> _showBindingPicker() async {
     if (_isBusy || _isCreating || _bindings.isEmpty) return;
-    final selected = await showModalBottomSheet<BriefcaseBinding>(
+    final selected = await showAdaptiveSheet<BriefcaseBinding>(
       context: context,
       showDragHandle: true,
       builder: (sheetContext) => SafeArea(
@@ -781,52 +783,67 @@ class _BriefcaseScreenState extends State<BriefcaseScreen> {
     return SafeArea(
       top: false,
       child: Container(
+        width: double.infinity,
         decoration: BoxDecoration(
           color: scheme.surfaceContainer,
           border: Border(top: BorderSide(color: scheme.outlineVariant)),
         ),
-        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _statusText,
-                    style: Theme.of(context).textTheme.bodySmall,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
+        child: Center(
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 1000),
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          _statusText,
+                          style: Theme.of(context).textTheme.bodySmall,
+                          maxLines: 3,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (_isBusy)
+                        TextButton(
+                          onPressed: _cancelOperation,
+                          child: Text(tr('取消操作')),
+                        ),
+                    ],
                   ),
-                ),
-                if (_isBusy)
-                  TextButton(
-                    onPressed: _cancelOperation,
-                    child: Text(tr('取消操作')),
-                  ),
-              ],
-            ),
-            if (_isBusy)
-              Padding(
-                padding: const EdgeInsets.only(top: 6, right: 8, bottom: 2),
-                child: Row(
-                  children: [
-                    const SizedBox(width: 80, child: LinearProgressIndicator()),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        _progressText,
-                        style: Theme.of(context).textTheme.bodySmall
-                            ?.copyWith(color: scheme.onSurfaceVariant),
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
+                  if (_isBusy)
+                    Padding(
+                      padding: const EdgeInsets.only(
+                        top: 6,
+                        right: 8,
+                        bottom: 2,
+                      ),
+                      child: Row(
+                        children: [
+                          const SizedBox(
+                            width: 80,
+                            child: LinearProgressIndicator(),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              _progressText,
+                              style: Theme.of(context).textTheme.bodySmall
+                                  ?.copyWith(color: scheme.onSurfaceVariant),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                  ],
-                ),
+                ],
               ),
-          ],
+            ),
+          ),
         ),
       ),
     );
@@ -871,104 +888,141 @@ class _BriefcaseScreenState extends State<BriefcaseScreen> {
 
   Widget _buildCreate(BuildContext context) {
     final scheme = Theme.of(context).colorScheme;
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-      children: [
-        Text(
-          tr('新建或打开公文包'),
-          style: Theme.of(context).textTheme.titleLarge
-              ?.copyWith(fontWeight: FontWeight.w600),
-        ),
-        const SizedBox(height: 4),
-        Text(
-          tr(
-            '公文包可以放在 U 盘、NAS 或任意磁盘文件夹中；配置保存在根目录的隐藏文件 .ordoa-briefcase.json 内。',
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 900;
+        final horizontal = math.max(
+          16.0,
+          (constraints.maxWidth - (wide ? 1120 : 760)) / 2,
+        );
+        final left = <Widget>[
+          Text(
+            tr('新建或打开公文包'),
+            style: Theme.of(context).textTheme.titleLarge
+                ?.copyWith(fontWeight: FontWeight.w600),
           ),
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: scheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 16),
-        TextField(
-          controller: _nameCtrl,
-          enabled: !_isBusy,
-          decoration: InputDecoration(
-            labelText: tr('名称（可选）'),
-            border: const OutlineInputBorder(),
-            isDense: true,
+          const SizedBox(height: 4),
+          Text(
+            tr(
+              '公文包可以放在 U 盘、NAS 或任意磁盘文件夹中；配置保存在根目录的隐藏文件 .ordoa-briefcase.json 内。',
+            ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: scheme.onSurfaceVariant),
           ),
-        ),
-        const SizedBox(height: 14),
-        _locationField(
-          context,
-          label: tr('公文包位置'),
-          path: _createBriefcasePath,
-          onBrowse: _isBusy ? null : _browseBriefcase,
-          onUseLaunch: _hasLaunchContext && !_isBusy
-              ? _useLaunchForBriefcase
-              : null,
-        ),
-        const SizedBox(height: 14),
-        _locationField(
-          context,
-          label: tr('工作文件夹'),
-          path: _createWorkspacePath,
-          onBrowse: _isBusy ? null : _browseWorkspace,
-          onUseLaunch: _hasLaunchContext && !_isBusy
-              ? _useLaunchForWorkspace
-              : null,
-        ),
-        const SizedBox(height: 14),
-        TextField(
-          controller: _exclusionsCtrl,
-          enabled: !_isBusy,
-          maxLines: 4,
-          minLines: 3,
-          decoration: InputDecoration(
-            labelText: tr('排除规则（每行一条）'),
-            border: const OutlineInputBorder(),
-            alignLabelWithHint: true,
-          ),
-        ),
-        const SizedBox(height: 6),
-        Text(
-          tr(
-            '排除规则保存在公文包的隐藏文件 .ordoa-briefcase.json；支持 *、?、**，目录可用结尾 /，根路径可用开头 /，匹配不区分大小写。',
-          ),
-          style: Theme.of(context).textTheme.bodySmall
-              ?.copyWith(color: scheme.onSurfaceVariant),
-        ),
-        const SizedBox(height: 14),
-        Card(
-          elevation: 0,
-          color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Text(
-              tr('公文包只同步当前状态，不保留历史版本；删除会同步到另一侧。它不是备份，重要文件请另行保留副本。'),
-              style: Theme.of(context).textTheme.bodySmall,
+          const SizedBox(height: 16),
+          TextField(
+            controller: _nameCtrl,
+            enabled: !_isBusy,
+            decoration: InputDecoration(
+              labelText: tr('名称（可选）'),
+              border: const OutlineInputBorder(),
+              isDense: true,
             ),
           ),
-        ),
-        const SizedBox(height: 16),
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
+          const SizedBox(height: 14),
+          _locationField(
+            context,
+            label: tr('公文包位置'),
+            path: _createBriefcasePath,
+            onBrowse: _isBusy ? null : _browseBriefcase,
+            onUseLaunch: _hasLaunchContext && !_isBusy
+                ? _useLaunchForBriefcase
+                : null,
+          ),
+          const SizedBox(height: 14),
+          _locationField(
+            context,
+            label: tr('工作文件夹'),
+            path: _createWorkspacePath,
+            onBrowse: _isBusy ? null : _browseWorkspace,
+            onUseLaunch: _hasLaunchContext && !_isBusy
+                ? _useLaunchForWorkspace
+                : null,
+          ),
+        ];
+        final right = <Widget>[
+          TextField(
+            controller: _exclusionsCtrl,
+            enabled: !_isBusy,
+            maxLines: 4,
+            minLines: 3,
+            decoration: InputDecoration(
+              labelText: tr('排除规则（每行一条）'),
+              border: const OutlineInputBorder(),
+              alignLabelWithHint: true,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            tr(
+              '排除规则保存在公文包的隐藏文件 .ordoa-briefcase.json；支持 *、?、**，目录可用结尾 /，根路径可用开头 /，匹配不区分大小写。',
+            ),
+            style: Theme.of(context).textTheme.bodySmall
+                ?.copyWith(color: scheme.onSurfaceVariant),
+          ),
+          const SizedBox(height: 14),
+          Card(
+            elevation: 0,
+            margin: EdgeInsets.zero,
+            color: scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Text(
+                tr('公文包只同步当前状态，不保留历史版本；删除会同步到另一侧。它不是备份，重要文件请另行保留副本。'),
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+            ),
+          ),
+          const SizedBox(height: 16),
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            children: [
+              FilledButton(
+                onPressed: _canCreate ? () => _createOrBind(false) : null,
+                child: Text(tr('创建并绑定')),
+              ),
+              OutlinedButton(
+                onPressed: _canCreate ? () => _createOrBind(true) : null,
+                child: Text(tr('打开已有公文包')),
+              ),
+              TextButton(
+                onPressed: _isBusy ? null : _cancelCreate,
+                child: Text(tr('取消')),
+              ),
+            ],
+          ),
+        ];
+        if (!wide) {
+          return ListView(
+            padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 32),
+            children: [...left, const SizedBox(height: 14), ...right],
+          );
+        }
+        return ListView(
+          padding: EdgeInsets.fromLTRB(horizontal, 16, horizontal, 32),
           children: [
-            FilledButton(
-              onPressed: _canCreate ? () => _createOrBind(false) : null,
-              child: Text(tr('创建并绑定')),
-            ),
-            OutlinedButton(
-              onPressed: _canCreate ? () => _createOrBind(true) : null,
-              child: Text(tr('打开已有公文包')),
-            ),
-            TextButton(
-              onPressed: _isBusy ? null : _cancelCreate,
-              child: Text(tr('取消')),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: left,
+                  ),
+                ),
+                const SizedBox(width: 24),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: right,
+                  ),
+                ),
+              ],
             ),
           ],
-        ),
-      ],
+        );
+      },
     );
   }
 
@@ -1022,187 +1076,264 @@ class _BriefcaseScreenState extends State<BriefcaseScreen> {
     );
   }
 
+  Widget _bindingHeaderCard(BuildContext context, BriefcaseBinding selected) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
+      child: ListTile(
+        leading: const Icon(Icons.work_outline_rounded),
+        title: Text(
+          _displayName(selected),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        subtitle: Text(
+          tr('本机绑定的公文包 · {p0}', {'p0': _lastSyncText(selected.lastSyncAt)}),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+        ),
+        trailing: Icon(
+          _bindings.length > 1
+              ? Icons.expand_more_rounded
+              : Icons.work_outline_rounded,
+        ),
+        onTap: _isBusy || _isCreating ? null : _showBindingPicker,
+      ),
+    );
+  }
+
+  Widget _bindingInfoCard(
+    BuildContext context,
+    BriefcaseBinding selected,
+    String configPath,
+  ) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          children: [
+            _infoRow(context, tr('名称'), _displayName(selected)),
+            _infoRow(
+              context,
+              tr('公文包位置'),
+              _describeEndpoint(selected.briefcase),
+            ),
+            _infoRow(
+              context,
+              tr('工作文件夹'),
+              _describeEndpoint(selected.workspace),
+            ),
+            _infoRow(context, tr('配置文件'), configPath),
+            _infoRow(context, tr('同步状态'), _lastSyncText(selected.lastSyncAt)),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _bindingRulesCard(BuildContext context, BriefcaseBinding selected) {
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      margin: EdgeInsets.zero,
+      color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+      child: Padding(
+        padding: const EdgeInsets.all(12),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              tr('排除规则（保存在公文包隐藏文件中）'),
+              style: Theme.of(context).textTheme.labelMedium,
+            ),
+            const SizedBox(height: 6),
+            TextField(
+              controller: _exclusionsCtrl,
+              enabled: !_isBusy,
+              maxLines: 4,
+              minLines: 3,
+              decoration: const InputDecoration(
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Align(
+              alignment: Alignment.centerLeft,
+              child: OutlinedButton(
+                onPressed: _isBusy ? null : _saveExclusions,
+                child: Text(tr('保存规则并重新扫描')),
+              ),
+            ),
+            const Divider(height: 20),
+            DropdownButtonFormField<BriefcaseConflictPolicy>(
+              key: ValueKey(
+                '${selected.briefcaseId}-${selected.conflictPolicy.wire}',
+              ),
+              initialValue: selected.conflictPolicy,
+              decoration: InputDecoration(
+                labelText: tr('冲突时'),
+                border: const OutlineInputBorder(),
+                isDense: true,
+              ),
+              items: [
+                for (final policy in BriefcaseConflictPolicy.values)
+                  DropdownMenuItem(
+                    value: policy,
+                    child: Text(tr(policy.labelKey)),
+                  ),
+              ],
+              onChanged: _isBusy
+                  ? null
+                  : (value) {
+                      if (value != null) _changePolicy(value);
+                    },
+            ),
+            const SizedBox(height: 6),
+            Text(
+              tr('仅当本地和公文包同时修改同一文件时生效；默认保留两者并生成冲突副本。'),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _planSummaryRow(BuildContext context) {
+    return Row(
+      children: [
+        Expanded(
+          child: Text(
+            _planSummaryText.isEmpty ? tr('选择或新建一个公文包') : _planSummaryText,
+            style: Theme.of(context).textTheme.bodyMedium,
+          ),
+        ),
+        TextButton.icon(
+          onPressed: _isBusy ? null : _rescan,
+          icon: const Icon(Icons.refresh_rounded, size: 18),
+          label: Text(tr('重新扫描')),
+        ),
+      ],
+    );
+  }
+
+  Widget _planCard(BuildContext context) {
+    final plan = _plan;
+    if (plan == null || plan.changes.isEmpty) return const SizedBox.shrink();
+    final scheme = Theme.of(context).colorScheme;
+    return Card(
+      elevation: 0,
+      margin: const EdgeInsets.only(top: 4),
+      color: scheme.surfaceContainerLow,
+      child: Column(
+        children: [
+          for (var i = 0; i < plan.changes.length; i++) ...[
+            if (i > 0) Divider(height: 1, color: scheme.outlineVariant),
+            _planRow(context, plan.changes[i]),
+          ],
+        ],
+      ),
+    );
+  }
+
+  Widget _bindingActions(BuildContext context) {
+    return Row(
+      children: [
+        OutlinedButton(
+          onPressed: _isBusy ? null : _removeBinding,
+          child: Text(tr('移除绑定')),
+        ),
+        const Spacer(),
+        FilledButton.icon(
+          onPressed: _canSync ? _sync : null,
+          icon: const Icon(Icons.sync_rounded, size: 18),
+          label: Text(tr('开始同步')),
+        ),
+      ],
+    );
+  }
+
   Widget _buildBinding(BuildContext context) {
     final selected = _selected;
     if (selected == null) {
       return _buildEmpty(context);
     }
-    final plan = _plan;
-    final scheme = Theme.of(context).colorScheme;
     final configPath = joinPath(
       selected.briefcase.path,
       '.ordoa-briefcase.json',
     );
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
-      children: [
-        Card(
-          elevation: 0,
-          margin: EdgeInsets.zero,
-          color: scheme.surfaceContainerHighest.withValues(alpha: 0.45),
-          child: ListTile(
-            leading: const Icon(Icons.work_outline_rounded),
-            title: Text(
-              _displayName(selected),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final wide = constraints.maxWidth >= 900;
+        if (!wide) {
+          return ListView(
+            padding: ordoContentInsets(
+              context,
+              maxWidth: 760,
+              top: 12,
+              bottom: 32,
             ),
-            subtitle: Text(
-              tr('本机绑定的公文包 · {p0}', {'p0': _lastSyncText(selected.lastSyncAt)}),
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-            ),
-            trailing: Icon(
-              _bindings.length > 1
-                  ? Icons.expand_more_rounded
-                  : Icons.work_outline_rounded,
-            ),
-            onTap: _isBusy || _isCreating ? null : _showBindingPicker,
-          ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          elevation: 0,
-          margin: EdgeInsets.zero,
-          color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
+            children: [
+              _bindingHeaderCard(context, selected),
+              const SizedBox(height: 12),
+              _bindingInfoCard(context, selected, configPath),
+              const SizedBox(height: 12),
+              _bindingRulesCard(context, selected),
+              const SizedBox(height: 12),
+              _planSummaryRow(context),
+              _planCard(context),
+              const SizedBox(height: 16),
+              _bindingActions(context),
+            ],
+          );
+        }
+        final horizontal = math.max(24.0, (constraints.maxWidth - 1280) / 2);
+        return SizedBox(
+          height: constraints.maxHeight,
           child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
+            padding: EdgeInsets.symmetric(horizontal: horizontal),
+            child: Row(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                _infoRow(context, tr('名称'), _displayName(selected)),
-                _infoRow(
-                  context,
-                  tr('公文包位置'),
-                  _describeEndpoint(selected.briefcase),
+                Expanded(
+                  flex: 5,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(0, 16, 16, 32),
+                    children: [
+                      _bindingHeaderCard(context, selected),
+                      const SizedBox(height: 12),
+                      _bindingInfoCard(context, selected, configPath),
+                      const SizedBox(height: 12),
+                      _bindingRulesCard(context, selected),
+                    ],
+                  ),
                 ),
-                _infoRow(
-                  context,
-                  tr('工作文件夹'),
-                  _describeEndpoint(selected.workspace),
-                ),
-                _infoRow(context, tr('配置文件'), configPath),
-                _infoRow(
-                  context,
-                  tr('同步状态'),
-                  _lastSyncText(selected.lastSyncAt),
+                const VerticalDivider(width: 1),
+                Expanded(
+                  flex: 6,
+                  child: ListView(
+                    padding: const EdgeInsets.fromLTRB(20, 16, 0, 32),
+                    children: [
+                      _planSummaryRow(context),
+                      _planCard(context),
+                      const SizedBox(height: 16),
+                      _bindingActions(context),
+                    ],
+                  ),
                 ),
               ],
             ),
           ),
-        ),
-        const SizedBox(height: 12),
-        Card(
-          elevation: 0,
-          margin: EdgeInsets.zero,
-          color: scheme.surfaceContainerHighest.withValues(alpha: 0.35),
-          child: Padding(
-            padding: const EdgeInsets.all(12),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  tr('排除规则（保存在公文包隐藏文件中）'),
-                  style: Theme.of(context).textTheme.labelMedium,
-                ),
-                const SizedBox(height: 6),
-                TextField(
-                  controller: _exclusionsCtrl,
-                  enabled: !_isBusy,
-                  maxLines: 4,
-                  minLines: 3,
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                ),
-                const SizedBox(height: 6),
-                Align(
-                  alignment: Alignment.centerLeft,
-                  child: OutlinedButton(
-                    onPressed: _isBusy ? null : _saveExclusions,
-                    child: Text(tr('保存规则并重新扫描')),
-                  ),
-                ),
-                const Divider(height: 20),
-                DropdownButtonFormField<BriefcaseConflictPolicy>(
-                  key: ValueKey(
-                    '${selected.briefcaseId}-${selected.conflictPolicy.wire}',
-                  ),
-                  initialValue: selected.conflictPolicy,
-                  decoration: InputDecoration(
-                    labelText: tr('冲突时'),
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                  ),
-                  items: [
-                    for (final policy in BriefcaseConflictPolicy.values)
-                      DropdownMenuItem(
-                        value: policy,
-                        child: Text(tr(policy.labelKey)),
-                      ),
-                  ],
-                  onChanged: _isBusy
-                      ? null
-                      : (value) {
-                          if (value != null) _changePolicy(value);
-                        },
-                ),
-                const SizedBox(height: 6),
-                Text(
-                  tr('仅当本地和公文包同时修改同一文件时生效；默认保留两者并生成冲突副本。'),
-                  style: Theme.of(context).textTheme.bodySmall
-                      ?.copyWith(color: scheme.onSurfaceVariant),
-                ),
-              ],
-            ),
-          ),
-        ),
-        const SizedBox(height: 12),
-        Row(
-          children: [
-            Expanded(
-              child: Text(
-                _planSummaryText.isEmpty ? tr('选择或新建一个公文包') : _planSummaryText,
-                style: Theme.of(context).textTheme.bodyMedium,
-              ),
-            ),
-            TextButton.icon(
-              onPressed: _isBusy ? null : _rescan,
-              icon: const Icon(Icons.refresh_rounded, size: 18),
-              label: Text(tr('重新扫描')),
-            ),
-          ],
-        ),
-        if (plan != null && plan.changes.isNotEmpty)
-          Card(
-            elevation: 0,
-            margin: const EdgeInsets.only(top: 4),
-            color: scheme.surfaceContainerLow,
-            child: Column(
-              children: [
-                for (var i = 0; i < plan.changes.length; i++) ...[
-                  if (i > 0) Divider(height: 1, color: scheme.outlineVariant),
-                  _planRow(context, plan.changes[i]),
-                ],
-              ],
-            ),
-          ),
-        const SizedBox(height: 16),
-        Row(
-          children: [
-            OutlinedButton(
-              onPressed: _isBusy ? null : _removeBinding,
-              child: Text(tr('移除绑定')),
-            ),
-            const Spacer(),
-            FilledButton.icon(
-              onPressed: _canSync ? _sync : null,
-              icon: const Icon(Icons.sync_rounded, size: 18),
-              label: Text(tr('开始同步')),
-            ),
-          ],
-        ),
-      ],
+        );
+      },
     );
   }
 

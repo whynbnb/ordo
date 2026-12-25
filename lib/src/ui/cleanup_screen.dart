@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../core/format.dart';
 import '../core/models.dart';
 import '../services/ordo_service.dart';
@@ -96,7 +98,10 @@ class _CleanupScreenState extends State<CleanupScreen> {
       _snack(
         deleted.errors.isEmpty
             ? tr('已清理 {p0} 项', {'p0': deleted.deleted})
-            : tr('已清理 {p0} 项，{p1} 项失败', {'p0': deleted.deleted, 'p1': deleted.errors.length}),
+            : tr('已清理 {p0} 项，{p1} 项失败', {
+                'p0': deleted.deleted,
+                'p1': deleted.errors.length,
+              }),
       );
       await _load();
     } catch (error) {
@@ -139,12 +144,19 @@ class _CleanupScreenState extends State<CleanupScreen> {
           : result == null
           ? const SizedBox.shrink()
           : ListView(
-              padding: const EdgeInsets.fromLTRB(16, 12, 16, 32),
+              padding: ordoContentInsets(
+                context,
+                maxWidth: 840,
+                top: 12,
+                bottom: 32,
+              ),
               children: [
                 _summary(context, result),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(tr('临时 / 缓存文件（{p0}）', {'p0': result.tempFiles.length})),
+                  title: Text(
+                    tr('临时 / 缓存文件（{p0}）', {'p0': result.tempFiles.length}),
+                  ),
                   subtitle: Text(
                     result.tempFiles.isEmpty
                         ? tr('无')
@@ -160,13 +172,17 @@ class _CleanupScreenState extends State<CleanupScreen> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(tr('空文件（{p0}）', {'p0': result.emptyFiles.length})),
+                  title: Text(
+                    tr('空文件（{p0}）', {'p0': result.emptyFiles.length}),
+                  ),
                   value: _emptyFiles,
                   onChanged: (value) => setState(() => _emptyFiles = value),
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text(tr('空文件夹（{p0}）', {'p0': result.emptyDirs.length})),
+                  title: Text(
+                    tr('空文件夹（{p0}）', {'p0': result.emptyDirs.length}),
+                  ),
                   value: _emptyDirs,
                   onChanged: (value) => setState(() => _emptyDirs = value),
                 ),
@@ -184,7 +200,11 @@ class _CleanupScreenState extends State<CleanupScreen> {
                 FilledButton.icon(
                   onPressed: _busy || selectedCount == 0 ? null : _clean,
                   icon: const Icon(Icons.delete_sweep_rounded),
-                  label: Text(tr('清理所选（{selectedCount} 项）', {'selectedCount': selectedCount})),
+                  label: Text(
+                    tr('清理所选（{selectedCount} 项）', {
+                      'selectedCount': selectedCount,
+                    }),
+                  ),
                 ),
                 const SizedBox(height: 8),
                 Text(
@@ -210,18 +230,16 @@ class _CleanupScreenState extends State<CleanupScreen> {
           children: [
             Text(
               tr('发现 {p0} 个可清理项目', {'p0': result.total}),
-              style: Theme.of(
-                context,
-              ).textTheme.titleMedium?.copyWith(fontWeight: FontWeight.w600),
+              style: Theme.of(context).textTheme.titleMedium
+                  ?.copyWith(fontWeight: FontWeight.w600),
             ),
             const SizedBox(height: 4),
             Text(tr('可释放约 {p0}', {'p0': formatBytes(result.reclaimable)})),
             const SizedBox(height: 4),
             Text(
               tr('已扫描 {p0} 个条目', {'p0': result.scanned}),
-              style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                color: scheme.onSurfaceVariant,
-              ),
+              style: Theme.of(context).textTheme.bodySmall
+                  ?.copyWith(color: scheme.onSurfaceVariant),
             ),
           ],
         ),

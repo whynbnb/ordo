@@ -75,27 +75,30 @@ class _LockScreen extends StatelessWidget {
         child: Center(
           child: Padding(
             padding: const EdgeInsets.all(32),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(Icons.lock_rounded, size: 56, color: scheme.primary),
-                const SizedBox(height: 16),
-                Text(
-                  tr('安序已锁定'),
-                  style: Theme.of(context).textTheme.titleLarge,
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  tr('使用设备锁屏凭证解锁。'),
-                  style: TextStyle(color: scheme.onSurfaceVariant),
-                ),
-                const SizedBox(height: 24),
-                FilledButton.icon(
-                  onPressed: onUnlock,
-                  icon: const Icon(Icons.lock_open_rounded),
-                  label: Text(tr('解锁')),
-                ),
-              ],
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.lock_rounded, size: 56, color: scheme.primary),
+                  const SizedBox(height: 16),
+                  Text(
+                    tr('安序已锁定'),
+                    style: Theme.of(context).textTheme.titleLarge,
+                  ),
+                  const SizedBox(height: 8),
+                  Text(
+                    tr('使用设备锁屏凭证解锁。'),
+                    style: TextStyle(color: scheme.onSurfaceVariant),
+                  ),
+                  const SizedBox(height: 24),
+                  FilledButton.icon(
+                    onPressed: onUnlock,
+                    icon: const Icon(Icons.lock_open_rounded),
+                    label: Text(tr('解锁')),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

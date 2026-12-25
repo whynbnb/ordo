@@ -1,5 +1,7 @@
 import 'package:flutter/material.dart';
 
+import 'responsive.dart';
+
 import '../core/format.dart';
 import '../core/models.dart';
 import '../services/ordo_service.dart';
@@ -80,7 +82,9 @@ class _VaultScreenState extends State<VaultScreen> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: Text(tr('彻底删除')),
-        content: Text(tr('将覆盖写入后删除 {p0} 项，无法恢复。是否继续？', {'p0': _selected.length})),
+        content: Text(
+          tr('将覆盖写入后删除 {p0} 项，无法恢复。是否继续？', {'p0': _selected.length}),
+        ),
         actions: [
           TextButton(
             onPressed: () => Navigator.pop(dialogContext, false),
@@ -117,6 +121,7 @@ class _VaultScreenState extends State<VaultScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final side = ordoContentInsets(context, maxWidth: 900).left;
     return Scaffold(
       appBar: AppBar(
         title: Text(tr('隐私空间')),
@@ -151,9 +156,14 @@ class _VaultScreenState extends State<VaultScreen> {
                     horizontal: 16,
                     vertical: 8,
                   ),
-                  child: Text(
-                    tr('文件保存在应用私有目录，其它应用与文件管理器无法直接访问。'),
-                    style: Theme.of(context).textTheme.bodySmall,
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 900),
+                      child: Text(
+                        tr('文件保存在应用私有目录，其它应用与文件管理器无法直接访问。'),
+                        style: Theme.of(context).textTheme.bodySmall,
+                      ),
+                    ),
                   ),
                 ),
                 Expanded(
@@ -162,13 +172,14 @@ class _VaultScreenState extends State<VaultScreen> {
                           child: Text(
                             tr('隐私空间为空'),
                             style: TextStyle(
-                              color: Theme.of(
-                                context,
-                              ).colorScheme.onSurfaceVariant,
+                              color: Theme.of(context)
+                                  .colorScheme
+                                  .onSurfaceVariant,
                             ),
                           ),
                         )
                       : ListView.builder(
+                          padding: EdgeInsets.fromLTRB(side, 0, side, 12),
                           itemCount: _items.length,
                           itemBuilder: (context, index) {
                             final entry = _items[index];
@@ -197,27 +208,34 @@ class _VaultScreenState extends State<VaultScreen> {
                         ),
                 ),
                 if (_items.isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.all(12),
-                    child: Row(
-                      children: [
-                        TextButton(
-                          onPressed: () => setState(() {
-                            if (_selected.length == _items.length) {
-                              _selected.clear();
-                            } else {
-                              _selected
-                                ..clear()
-                                ..addAll(_items.map((item) => item.name));
-                            }
-                          }),
-                          child: Text(
-                            _selected.length == _items.length ? tr('取消全选') : tr('全选'),
-                          ),
+                  Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 900),
+                      child: Padding(
+                        padding: const EdgeInsets.all(12),
+                        child: Row(
+                          children: [
+                            TextButton(
+                              onPressed: () => setState(() {
+                                if (_selected.length == _items.length) {
+                                  _selected.clear();
+                                } else {
+                                  _selected
+                                    ..clear()
+                                    ..addAll(_items.map((item) => item.name));
+                                }
+                              }),
+                              child: Text(
+                                _selected.length == _items.length
+                                    ? tr('取消全选')
+                                    : tr('全选'),
+                              ),
+                            ),
+                            const Spacer(),
+                            Text(tr('已选 {p0} 项', {'p0': _selected.length})),
+                          ],
                         ),
-                        const Spacer(),
-                        Text(tr('已选 {p0} 项', {'p0': _selected.length})),
-                      ],
+                      ),
                     ),
                   ),
               ],

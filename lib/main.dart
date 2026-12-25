@@ -14,6 +14,7 @@ import 'src/state/route_observer.dart';
 import 'src/state/storage_events.dart';
 import 'src/state/theme_store.dart';
 import 'src/ui/app_lock_overlay.dart';
+import 'src/ui/responsive.dart';
 import 'src/ui/startup_gate.dart';
 import './src/i18n/i18n.dart';
 
@@ -24,7 +25,9 @@ void main() {
   // 注册外部存储插拔事件（U 盘 / 存储卡热插拔）。
   StorageEvents.instance.register();
   // 桌面快捷方式打开指定路径（经过应用锁门禁，锁屏期间排队等待解锁）。
-  PlatformService.setOpenPathHandler(AppLockController.instance.handleExternalPath);
+  PlatformService.setOpenPathHandler(
+    AppLockController.instance.handleExternalPath,
+  );
 
   // 主题与语言偏好由 StartupGate 在配置目录就绪后载入（见 StartupGate）。
 
@@ -40,12 +43,9 @@ void main() {
     return true;
   };
 
-  runZonedGuarded(
-    () => runApp(const OrdoApp()),
-    (error, stack) {
-      OrdoService.instance.crashAppend('ZONE: $error\n$stack');
-    },
-  );
+  runZonedGuarded(() => runApp(const OrdoApp()), (error, stack) {
+    OrdoService.instance.crashAppend('ZONE: $error\n$stack');
+  });
 }
 
 class OrdoApp extends StatelessWidget {
@@ -75,8 +75,12 @@ class OrdoApp extends StatelessWidget {
               ? _buildBlackTheme(store.seed)
               : _buildTheme(store.seed, Brightness.dark),
           themeMode: store.materialThemeMode,
-          builder: (context, child) =>
-              AppLockOverlay(child: child ?? const SizedBox.shrink()),
+          builder: (context, child) {
+            return Theme(
+              data: ordoThemeForWindow(context, Theme.of(context)),
+              child: AppLockOverlay(child: child ?? const SizedBox.shrink()),
+            );
+          },
           home: const StartupGate(),
         );
       },

@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
@@ -25,6 +26,7 @@ import 'cleanup_screen.dart';
 import 'trend_screen.dart';
 import 'vault_screen.dart';
 import 'qr_dialog.dart';
+import 'responsive.dart';
 import 'recent_screen.dart';
 import 'server_screen.dart';
 import 'tabbed_browser.dart';
@@ -231,9 +233,7 @@ class _HomeScreenState extends State<HomeScreen>
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
-          content: Text(
-            tr('已检测到外部存储「{name}」', {'name': tr(name)}),
-          ),
+          content: Text(tr('已检测到外部存储「{name}」', {'name': tr(name)})),
           duration: const Duration(seconds: 6),
           action: SnackBarAction(
             label: tr('打开'),
@@ -303,8 +303,7 @@ class _HomeScreenState extends State<HomeScreen>
   String get _primaryPath =>
       _roots.isNotEmpty ? _roots.first.path : '/storage/emulated/0';
 
-  String get _primaryName =>
-      tr(_roots.isNotEmpty ? _roots.first.name : '内部存储');
+  String get _primaryName => tr(_roots.isNotEmpty ? _roots.first.name : '内部存储');
 
   List<_QuickFolder> get _orderedQuickFolders {
     final order = HomeLayoutStore.instance.quick;
@@ -324,9 +323,8 @@ class _HomeScreenState extends State<HomeScreen>
     );
     return Card(
       elevation: 0,
-      color: Theme.of(context).colorScheme.surfaceContainerHighest.withValues(
-        alpha: 0.5,
-      ),
+      color: Theme.of(context).colorScheme.surfaceContainerHighest
+          .withValues(alpha: 0.5),
       clipBehavior: Clip.antiAlias,
       margin: EdgeInsets.zero,
       child: ListTile(
@@ -353,21 +351,19 @@ class _HomeScreenState extends State<HomeScreen>
   void _openTool(String id) {
     switch (id) {
       case 'recent':
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const RecentScreen()),
-        );
+        Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const RecentScreen()));
       case 'trash':
         Navigator.of(context)
-            .push(
-              MaterialPageRoute<void>(builder: (_) => const TrashScreen()),
-            )
+            .push(MaterialPageRoute<void>(builder: (_) => const TrashScreen()))
             .then((_) {
               if (mounted) _load(showSpinner: false);
             });
       case 'analyzer':
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const AnalyzerScreen()),
-        );
+        Navigator.of(
+          context,
+        ).push(MaterialPageRoute<void>(builder: (_) => const AnalyzerScreen()));
       case 'cleanup':
         Navigator.of(context).push(
           MaterialPageRoute<void>(
@@ -383,9 +379,8 @@ class _HomeScreenState extends State<HomeScreen>
           ),
         );
       case 'vault':
-        Navigator.of(context).push(
-          MaterialPageRoute<void>(builder: (_) => const VaultScreen()),
-        );
+        Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => const VaultScreen()));
       case 'briefcase':
         Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => const BriefcaseScreen()),
@@ -465,124 +460,227 @@ class _HomeScreenState extends State<HomeScreen>
       );
     }
 
-    return ListView(
-      padding: const EdgeInsets.fromLTRB(16, 8, 16, 32),
-      children: [
-        if (SessionStore.instance.hasSession) ...[
-          _ContinueSessionCard(
-            session: SessionStore.instance.session!,
-            onOpen: _resumeSession,
-            onDismiss: () => SessionStore.instance.clear(),
-          ),
-          const SizedBox(height: 16),
-        ],
-        _sectionTitle(tr('存储')),
-        const SizedBox(height: 8),
-        if (_roots.isEmpty)
-          Padding(
-            padding: EdgeInsets.symmetric(vertical: 24),
-            child: Center(child: Text(tr('未发现可用的存储卷'))),
-          )
-        else
-          for (final root in _roots) ...[
-            _StorageCard(
-              root: root,
-              onTap: () => _openPath(root.path, tr(root.name)),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        if (constraints.maxWidth >= ordoExpandedBreakpoint) {
+          return _buildWideBody(context, constraints.maxWidth);
+        }
+        final padding = constraints.maxWidth >= ordoMediumBreakpoint
+            ? ordoContentInsets(context, maxWidth: 760, top: 8, bottom: 32)
+            : const EdgeInsets.fromLTRB(16, 8, 16, 32);
+        return ListView(
+          padding: padding,
+          children: _joinSections([
+            _sessionSection(),
+            _storageSection(),
+            _quickSection(),
+            _favoritesSection(),
+            _networkSection(),
+            _toolsSection(),
+            _footerSection(),
+          ]),
+        );
+      },
+    );
+  }
+
+  /// 平板横屏 / 大屏首页：左侧存储与快捷入口，右侧网络位置与工具。
+  Widget _buildWideBody(BuildContext context, double width) {
+    final horizontal = math.max(24.0, (width - 1240) / 2);
+    return SingleChildScrollView(
+      physics: const AlwaysScrollableScrollPhysics(),
+      padding: EdgeInsets.fromLTRB(horizontal, 12, horizontal, 32),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            flex: 11,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _joinSections([
+                _sessionSection(),
+                _storageSection(),
+                _quickSection(),
+                _favoritesSection(),
+              ]),
             ),
-            const SizedBox(height: 12),
-          ],
-        if (_orderedQuickFolders.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          _sectionTitle(tr('常用')),
-          const SizedBox(height: 12),
-          GridView.count(
-            crossAxisCount: 3,
-            shrinkWrap: true,
-            physics: const NeverScrollableScrollPhysics(),
-            mainAxisSpacing: 12,
-            crossAxisSpacing: 12,
-            childAspectRatio: 1.1,
-            children: [
-              for (final folder in _orderedQuickFolders)
-                _QuickCard(
-                  folder: folder,
-                  onTap: () => _openPath(folder.path!, tr(folder.label)),
-                ),
-            ],
+          ),
+          const SizedBox(width: 28),
+          Expanded(
+            flex: 10,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: _joinSections([
+                _networkSection(),
+                _toolsSection(),
+                _footerSection(),
+              ]),
+            ),
           ),
         ],
-        if (_favorites.items.isNotEmpty) ...[
-          const SizedBox(height: 16),
-          _sectionTitle(tr('收藏')),
-          const SizedBox(height: 8),
-          for (final favorite in _favorites.items) ...[
-            _FavoriteCard(
-              favorite: favorite,
-              subtitle: _favoriteSubtitle(favorite),
-              onTap: () => _openPath(favorite.path, favorite.name),
-              onRemove: () => _favorites.remove(favorite.path),
-            ),
-            const SizedBox(height: 10),
-          ],
+      ),
+    );
+  }
+
+  List<Widget> _joinSections(List<List<Widget>> sections) {
+    final children = <Widget>[];
+    for (final section in sections) {
+      if (section.isEmpty) continue;
+      if (children.isNotEmpty) children.add(const SizedBox(height: 20));
+      children.addAll(section);
+    }
+    return children;
+  }
+
+  List<Widget> _sessionSection() {
+    if (!SessionStore.instance.hasSession) return const [];
+    return [
+      _ContinueSessionCard(
+        session: SessionStore.instance.session!,
+        onOpen: _resumeSession,
+        onDismiss: () => SessionStore.instance.clear(),
+      ),
+    ];
+  }
+
+  List<Widget> _storageSection() {
+    return [
+      _sectionTitle(tr('存储')),
+      const SizedBox(height: 8),
+      if (_roots.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 24),
+          child: Center(child: Text(tr('未发现可用的存储卷'))),
+        )
+      else
+        for (var i = 0; i < _roots.length; i++) ...[
+          if (i > 0) const SizedBox(height: 12),
+          _StorageCard(
+            root: _roots[i],
+            onTap: () => _openPath(_roots[i].path, tr(_roots[i].name)),
+          ),
         ],
-        const SizedBox(height: 16),
-        Row(
+    ];
+  }
+
+  List<Widget> _quickSection() {
+    if (_orderedQuickFolders.isEmpty) return const [];
+    return [_sectionTitle(tr('常用')), const SizedBox(height: 12), _quickGrid()];
+  }
+
+  Widget _quickGrid() {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final width = constraints.maxWidth;
+        final columns = width >= 720 ? 6 : (width >= 420 ? 4 : 3);
+        return GridView.count(
+          crossAxisCount: columns,
+          shrinkWrap: true,
+          physics: const NeverScrollableScrollPhysics(),
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: width >= 420 ? 1.35 : 1.1,
           children: [
-            Expanded(child: _sectionTitle(tr('网络位置'))),
-            PopupMenuButton<String>(
-              tooltip: tr('更多'),
-              icon: const Icon(Icons.more_vert_rounded),
-              onSelected: _onNetworkMenu,
-              itemBuilder: (_) => [
-                PopupMenuItem(value: 'import', child: Text(tr('导入连接'))),
-                PopupMenuItem(value: 'export', child: Text(tr('导出连接'))),
-              ],
-            ),
-            TextButton.icon(
-              onPressed: () => _editConnection(null),
-              icon: const Icon(Icons.add_rounded, size: 18),
-              label: Text(tr('添加')),
-            ),
-          ],
-        ),
-        for (final profile in _connections.profiles) ...[
-          _ConnectionCard(
-            profile: profile,
-            onTap: () => _openPath(profile.rootUri, profile.name),
-            onEdit: () => _editConnection(profile),
-            onTest: () => _testConnection(profile),
-            onQr: () => _showConnectionQr(profile),
-            onDelete: () => _deleteConnection(profile),
-          ),
-          const SizedBox(height: 10),
-        ],
-        if (_connections.profiles.isEmpty)
-          Padding(
-            padding: const EdgeInsets.symmetric(vertical: 8),
-            child: Text(
-              tr('添加 WebDAV / FTP / SMB 连接后可在此访问。'),
-              style: TextStyle(
-                color: Theme.of(context).colorScheme.onSurfaceVariant,
+            for (final folder in _orderedQuickFolders)
+              _QuickCard(
+                folder: folder,
+                onTap: () => _openPath(folder.path!, tr(folder.label)),
               ),
-            ),
-          ),
-        const SizedBox(height: 24),
-        _sectionTitle(tr('工具')),
-        const SizedBox(height: 8),
-        for (final id in HomeLayoutStore.instance.tools) ...[
-          _toolCard(context, id),
-          const SizedBox(height: 12),
-        ],
-        const SizedBox(height: 24),
-        Center(
-          child: Text(
-            tr('安序 Ordo{p0}', {'p0': widget.version == null ? '' : ' · v${widget.version}'}),
-            style: Theme.of(context).textTheme.bodySmall
-                ?.copyWith(color: Theme.of(context).colorScheme.outline),
-          ),
+          ],
+        );
+      },
+    );
+  }
+
+  List<Widget> _favoritesSection() {
+    if (_favorites.items.isEmpty) return const [];
+    return [
+      _sectionTitle(tr('收藏')),
+      const SizedBox(height: 8),
+      for (var i = 0; i < _favorites.items.length; i++) ...[
+        if (i > 0) const SizedBox(height: 10),
+        _FavoriteCard(
+          favorite: _favorites.items[i],
+          subtitle: _favoriteSubtitle(_favorites.items[i]),
+          onTap: () =>
+              _openPath(_favorites.items[i].path, _favorites.items[i].name),
+          onRemove: () => _favorites.remove(_favorites.items[i].path),
         ),
       ],
-    );
+    ];
+  }
+
+  List<Widget> _networkSection() {
+    final profiles = _connections.profiles;
+    return [
+      Row(
+        children: [
+          Expanded(child: _sectionTitle(tr('网络位置'))),
+          PopupMenuButton<String>(
+            tooltip: tr('更多'),
+            icon: const Icon(Icons.more_vert_rounded),
+            onSelected: _onNetworkMenu,
+            itemBuilder: (_) => [
+              PopupMenuItem(value: 'import', child: Text(tr('导入连接'))),
+              PopupMenuItem(value: 'export', child: Text(tr('导出连接'))),
+            ],
+          ),
+          TextButton.icon(
+            onPressed: () => _editConnection(null),
+            icon: const Icon(Icons.add_rounded, size: 18),
+            label: Text(tr('添加')),
+          ),
+        ],
+      ),
+      if (profiles.isEmpty)
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 8),
+          child: Text(
+            tr('添加 WebDAV / FTP / SMB 连接后可在此访问。'),
+            style: TextStyle(
+              color: Theme.of(context).colorScheme.onSurfaceVariant,
+            ),
+          ),
+        )
+      else
+        for (var i = 0; i < profiles.length; i++) ...[
+          if (i > 0) const SizedBox(height: 10),
+          _ConnectionCard(
+            profile: profiles[i],
+            onTap: () => _openPath(profiles[i].rootUri, profiles[i].name),
+            onEdit: () => _editConnection(profiles[i]),
+            onTest: () => _testConnection(profiles[i]),
+            onQr: () => _showConnectionQr(profiles[i]),
+            onDelete: () => _deleteConnection(profiles[i]),
+          ),
+        ],
+    ];
+  }
+
+  List<Widget> _toolsSection() {
+    final tools = HomeLayoutStore.instance.tools;
+    return [
+      _sectionTitle(tr('工具')),
+      const SizedBox(height: 8),
+      for (var i = 0; i < tools.length; i++) ...[
+        if (i > 0) const SizedBox(height: 12),
+        _toolCard(context, tools[i]),
+      ],
+    ];
+  }
+
+  List<Widget> _footerSection() {
+    return [
+      Center(
+        child: Text(
+          tr('安序 Ordo{p0}', {
+            'p0': widget.version == null ? '' : ' · v${widget.version}',
+          }),
+          style: Theme.of(context).textTheme.bodySmall
+              ?.copyWith(color: Theme.of(context).colorScheme.outline),
+        ),
+      ),
+    ];
   }
 
   void _onNetworkMenu(String value) {
@@ -784,7 +882,11 @@ class _StorageCard extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               Text(
-                tr('已用 {p0} / 共 {p1}   可用 {p2}', {'p0': formatBytes(root.used), 'p1': formatBytes(root.total), 'p2': formatBytes(root.free)}),
+                tr('已用 {p0} / 共 {p1}   可用 {p2}', {
+                  'p0': formatBytes(root.used),
+                  'p1': formatBytes(root.total),
+                  'p2': formatBytes(root.free),
+                }),
                 style: Theme.of(context).textTheme.bodySmall
                     ?.copyWith(color: scheme.onSurfaceVariant),
               ),
@@ -991,10 +1093,7 @@ class _ContinueSessionCard extends StatelessWidget {
     final active = session.tabs[index];
     final label = active.title.isEmpty ? active.path : active.title;
     final subtitle = session.tabs.length > 1
-        ? tr('{p0} 个标签页 · {p1}', {
-            'p0': session.tabs.length,
-            'p1': label,
-          })
+        ? tr('{p0} 个标签页 · {p1}', {'p0': session.tabs.length, 'p1': label})
         : label;
     return Card(
       elevation: 0,
