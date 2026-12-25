@@ -559,12 +559,21 @@ fn is_connection_error(message: &str) -> bool {
         "timed out",
         "timeout",
         "not connected",
+        "disconnected",
         "closed",
         "eof",
         "no route to host",
         "host is unreachable",
         "network is unreachable",
         "网络不可达",
+        // smb2 客户端在锁屏 / 网络切换后可能返回这些连接层错误；
+        // 必须丢弃旧会话并在下次操作时新建连接，否则 auto_reconnect
+        // 进入失败冷却后刷新与重新进入都会持续失败。
+        "could not reconnect",
+        "could not connect to",
+        "session expired",
+        "reauthentication failed",
+        "server stopped answering",
     ]
     .iter()
     .any(|needle| lower.contains(needle))
@@ -863,6 +872,18 @@ mod tests {
         assert!(is_connection_error("SFTP 连接失败：Connection reset by peer"));
         assert!(is_connection_error("channel closed"));
         assert!(is_connection_error("FTP 读取目录失败：timed out"));
+        assert!(is_connection_error(
+            "读取目录失败：Disconnected from server"
+        ));
+        assert!(is_connection_error(
+            "读取目录失败：could not reconnect after 3 attempt(s) over 2s: timeout"
+        ));
+        assert!(is_connection_error(
+            "读取目录失败：Session expired and reauthentication failed"
+        ));
+        assert!(is_connection_error(
+            "读取目录失败：server stopped answering: nothing on the wire for 30s"
+        ));
         assert!(!is_connection_error("下载失败：404 Not Found"));
         assert!(!is_connection_error("找不到：foo"));
         assert!(!is_connection_error("权限不足"));
