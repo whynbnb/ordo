@@ -116,6 +116,9 @@ class _BrowserScreenState extends State<BrowserScreen>
   List<StorageRoot> _sidebarRoots = const [];
   bool _sidebarRootsLoaded = false;
 
+  /// 应用切到后台（如调起系统安装器）后回到前台时是否需要刷新当前目录。
+  bool _refreshOnResume = false;
+
   bool get _canGoBack => _historyIndex > 0;
   bool get _canGoForward => _historyIndex < _history.length - 1;
 
@@ -184,11 +187,26 @@ class _BrowserScreenState extends State<BrowserScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    // 恢复前台时重新声明拖放目标，确保跨应用拖入落在当前浏览的目录。
-    if (state == AppLifecycleState.resumed) {
-      _updateDropTarget();
-      _loadSidebarRoots();
+    if (state != AppLifecycleState.resumed) {
+      _refreshOnResume = true;
+      return;
     }
+    // 恢复前台时重新声明拖放目标，确保跨应用拖入落在当前浏览的目录。
+    _updateDropTarget();
+    _loadSidebarRoots();
+    if (_refreshOnResume) {
+      _refreshOnResume = false;
+      // 从系统安装器 / 外部应用返回后刷新当前目录，及时同步远程与本地状态。
+      if (_isActivePage && !_controller.loading) _controller.refresh();
+    }
+  }
+
+  /// 当前浏览页是否处于可见且激活的标签页中。
+  bool get _isActivePage {
+    final isActive = widget.isActive;
+    if (isActive != null && !isActive()) return false;
+    final route = ModalRoute.of(context);
+    return route == null || route.isCurrent;
   }
 
   Future<void> _loadSidebarRoots() async {
@@ -209,7 +227,11 @@ class _BrowserScreenState extends State<BrowserScreen>
   void didPush() => _updateDropTarget();
 
   @override
-  void didPopNext() => _updateDropTarget();
+  void didPopNext() {
+    _updateDropTarget();
+    // 从查看器 / 搜索 / 公文包等页返回时刷新目录，避免显示过期的远程列表。
+    if (_isActivePage && !_controller.loading) _controller.refresh();
+  }
 
   void _updateDropTarget() {
     // 栈中可能同时存在多个浏览页，只有当前可见的那个才设置目标。
@@ -478,7 +500,6 @@ class _BrowserScreenState extends State<BrowserScreen>
             ),
             PopupMenuItem(value: 'search', child: Text(tr('搜索'))),
             const PopupMenuDivider(),
-            PopupMenuItem(value: 'refresh', child: Text(tr('刷新'))),
             PopupMenuItem(
               value: 'hidden',
               child: Row(
@@ -511,6 +532,17 @@ class _BrowserScreenState extends State<BrowserScreen>
             const PopupMenuDivider(),
             PopupMenuItem(value: 'sort', child: Text(tr('排序方式'))),
           ],
+        ),
+        IconButton(
+          tooltip: tr('刷新'),
+          onPressed: _controller.loading ? null : _controller.refresh,
+          icon: _controller.loading
+              ? const SizedBox(
+                  width: 20,
+                  height: 20,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                )
+              : const Icon(Icons.refresh_rounded),
         ),
       ],
     );
@@ -825,8 +857,6 @@ class _BrowserScreenState extends State<BrowserScreen>
         _toggleFavorite();
       case 'search':
         _openSearch();
-      case 'refresh':
-        _controller.refresh();
       case 'hidden':
         _controller.setShowHidden(!_controller.showHidden);
       case 'create':

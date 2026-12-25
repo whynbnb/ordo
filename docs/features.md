@@ -37,6 +37,7 @@
 - Connection management (add / edit / delete, test) with import / export and QR sharing.
 - Browse, create, rename and delete like local storage; copy / move between local and remote; remote recursive search by name.
 - Remote files can be previewed in-app or downloaded to cache and opened with the system; files dragged in from other apps can be dropped into a remote folder.
+- The browser keeps a fixed refresh button at the top right (with a progress spinner while loading). Returning from the system installer or another app automatically refreshes the current folder, and read / list / download operations reconnect and retry once if an idle remote session was closed while the app was in the background — so installing one downloaded APK does not block downloading the next file.
 
 **On-device file server** (HTTP/WebDAV + FTP)
 - Serve the phone to the LAN: browsers can browse / download, and upload files / create folders.
@@ -117,6 +118,7 @@
 - 连接管理（增删改、测试连接），支持导入 / 导出与二维码分享。
 - 与本地一致的浏览、新建、重命名、删除；本地与远程之间复制 / 移动；远程按名称递归搜索。
 - 远程文件可在应用内预览，或下载到缓存后交给系统打开；从其它应用拖入的文件可直接落到远程目录。
+- 浏览页右上角固定显示刷新按钮（加载时显示进度圈）；从系统安装器或其它应用返回时自动刷新当前目录；远程列表 / 读取 / 下载遇到后台期间被回收的旧连接时会丢弃会话、重新连接并自动重试一次，避免安装完一个 APK 后无法继续下载下一个文件。
 
 **本机文件服务器**（HTTP/WebDAV + FTP）
 - 在手机上直接开启服务供局域网访问：浏览器可浏览 / 下载，并可上传文件、新建文件夹。

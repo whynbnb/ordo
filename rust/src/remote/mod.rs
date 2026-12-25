@@ -548,14 +548,23 @@ fn is_connection_error(message: &str) -> bool {
     let lower = message.to_ascii_lowercase();
     [
         "连接失败",
-        "connection",
-        "broken pipe",
-        "connection reset",
-        "timed out",
-        "超时",
-        "已断开",
         "连接已关闭",
+        "连接被重置",
+        "已断开",
+        "超时",
+        "connection",
+        "connection reset",
+        "reset by peer",
+        "broken pipe",
+        "timed out",
+        "timeout",
         "not connected",
+        "closed",
+        "eof",
+        "no route to host",
+        "host is unreachable",
+        "network is unreachable",
+        "网络不可达",
     ]
     .iter()
     .any(|needle| lower.contains(needle))
@@ -607,11 +616,11 @@ impl WorkerState {
     fn run(&mut self, op: Op) {
         match op {
             Op::List { id, inner, reply } => {
-                let r = self.with_session(&id, |c| c.list(&inner));
+                let r = self.with_session(&id, true, |c| c.list(&inner));
                 let _ = reply.send(r);
             }
             Op::Stat { id, inner, reply } => {
-                let r = self.with_session(&id, |c| c.stat(&inner));
+                let r = self.with_session(&id, true, |c| c.stat(&inner));
                 let _ = reply.send(r);
             }
             Op::Read {
@@ -621,7 +630,7 @@ impl WorkerState {
                 reply,
             } => {
                 let job = crate::jobs::get(job_id);
-                let r = self.with_session(&id, |c| c.read_job(&inner, job.as_deref()));
+                let r = self.with_session(&id, true, |c| c.read_job(&inner, job.as_deref()));
                 let _ = reply.send(r);
             }
             Op::DownloadToFile {
@@ -632,7 +641,7 @@ impl WorkerState {
                 reply,
             } => {
                 let job = crate::jobs::get(job_id);
-                let r = self.with_session(&id, |c| {
+                let r = self.with_session(&id, true, |c| {
                     let mut file = std::fs::File::create(&dest)
                         .map_err(|e| format!("写入缓存失败：{e}"))?;
                     let written = c.read_to_writer(&inner, &mut file, job.as_deref())?;
@@ -648,7 +657,7 @@ impl WorkerState {
                 max,
                 reply,
             } => {
-                let r = self.with_session(&id, |c| c.read_prefix(&inner, max));
+                let r = self.with_session(&id, true, |c| c.read_prefix(&inner, max));
                 let _ = reply.send(r);
             }
             Op::Hash {
@@ -657,7 +666,7 @@ impl WorkerState {
                 algorithm,
                 reply,
             } => {
-                let r = self.with_session(&id, |c| {
+                let r = self.with_session(&id, true, |c| {
                     let mut writer = HashingWriter::new(&algorithm);
                     c.read_to_writer(&inner, &mut writer, None)?;
                     Ok(writer.finish())
@@ -670,11 +679,11 @@ impl WorkerState {
                 data,
                 reply,
             } => {
-                let r = self.with_session(&id, |c| c.write(&inner, &data));
+                let r = self.with_session(&id, false, |c| c.write(&inner, &data));
                 let _ = reply.send(r);
             }
             Op::Mkdir { id, inner, reply } => {
-                let r = self.with_session(&id, |c| c.mkdir(&inner));
+                let r = self.with_session(&id, false, |c| c.mkdir(&inner));
                 let _ = reply.send(r);
             }
             Op::Remove {
@@ -683,7 +692,7 @@ impl WorkerState {
                 is_dir,
                 reply,
             } => {
-                let r = self.with_session(&id, |c| c.remove(&inner, is_dir));
+                let r = self.with_session(&id, false, |c| c.remove(&inner, is_dir));
                 let _ = reply.send(r);
             }
             Op::Rename {
@@ -692,37 +701,64 @@ impl WorkerState {
                 to,
                 reply,
             } => {
-                let r = self.with_session(&id, |c| c.rename(&from, &to));
+                let r = self.with_session(&id, false, |c| c.rename(&from, &to));
                 let _ = reply.send(r);
             }
         }
     }
 
+    fn ensure_session(&mut self, id: &str) -> Result<(), String> {
+        if self.sessions.contains_key(id) {
+            return Ok(());
+        }
+        let profile = self
+            .profiles
+            .get(id)
+            .cloned()
+            .ok_or_else(|| "连接不存在或已被删除".to_string())?;
+        let client = connect(&profile)?;
+        self.sessions.insert(id.to_string(), client);
+        Ok(())
+    }
+
+    /// 执行远程操作。只读操作在连接层错误时会丢弃旧会话、重连并自动重试一次。
+    ///
+    /// 应用切到后台（例如调起系统安装器安装 APK）期间，FTP / WebDAV / SFTP 的
+    /// 长连接可能已被服务器或系统回收；重新回到应用后第一次下载 / 刷新如果直接
+    /// 复用旧连接会失败。自动重连可避免用户手动重试。
     fn with_session<R>(
         &mut self,
         id: &str,
-        f: impl FnOnce(&mut Box<dyn RemoteFs>) -> Result<R, String>,
+        retry_on_disconnect: bool,
+        mut f: impl FnMut(&mut Box<dyn RemoteFs>) -> Result<R, String>,
     ) -> Result<R, String> {
-        if !self.sessions.contains_key(id) {
-            let profile = self
-                .profiles
-                .get(id)
-                .cloned()
-                .ok_or_else(|| "连接不存在或已被删除".to_string())?;
-            let client = connect(&profile)?;
-            self.sessions.insert(id.to_string(), client);
-        }
-        let result = {
+        self.ensure_session(id)?;
+        let first = {
             let session = self.sessions.get_mut(id).expect("session just inserted");
             f(session)
         };
-        if let Err(error) = &result {
-            // 只有连接层错误才丢弃会话；普通「未找到」/权限错误保留连接。
-            if is_connection_error(error) {
+        match first {
+            Ok(value) => Ok(value),
+            Err(error) if retry_on_disconnect && is_connection_error(&error) => {
                 self.sessions.remove(id);
+                self.ensure_session(id)?;
+                let session = self.sessions.get_mut(id).expect("session just inserted");
+                let retried = f(session);
+                if let Err(error) = &retried {
+                    if is_connection_error(error) {
+                        self.sessions.remove(id);
+                    }
+                }
+                retried
+            }
+            Err(error) => {
+                // 只有连接层错误才丢弃会话；普通「未找到」/权限错误保留连接。
+                if is_connection_error(&error) {
+                    self.sessions.remove(id);
+                }
+                Err(error)
             }
         }
-        result
     }
 }
 
@@ -811,5 +847,24 @@ pub fn extension_of(name: &str) -> String {
     match name.rfind('.') {
         Some(index) if index > 0 => name[index + 1..].to_ascii_lowercase(),
         _ => String::new(),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_connection_error;
+
+    #[test]
+    fn detects_stale_connection_errors() {
+        assert!(is_connection_error(
+            "下载失败：connection closed before message completed"
+        ));
+        assert!(is_connection_error("下载失败：broken pipe"));
+        assert!(is_connection_error("SFTP 连接失败：Connection reset by peer"));
+        assert!(is_connection_error("channel closed"));
+        assert!(is_connection_error("FTP 读取目录失败：timed out"));
+        assert!(!is_connection_error("下载失败：404 Not Found"));
+        assert!(!is_connection_error("找不到：foo"));
+        assert!(!is_connection_error("权限不足"));
     }
 }

@@ -194,15 +194,15 @@ void main() {
     );
     final targzOut = '${root.path}/targz';
     await service.archiveExtract(targz, targzOut);
-    expect((await service.readText('$targzOut/a.txt')).content, 'hello archive');
+    expect(
+      (await service.readText('$targzOut/a.txt')).content,
+      'hello archive',
+    );
 
     // 加密 zip：空密码应提示需要密码，正确密码可解压
     final enc = '${root.path}/enc.zip';
     await service.archiveCreate([file], enc, password: 'pw');
-    expect(
-      (await service.archiveList(enc)).any((e) => e.encrypted),
-      isTrue,
-    );
+    expect((await service.archiveList(enc)).any((e) => e.encrypted), isTrue);
     await expectLater(
       service.archiveExtract(enc, '${root.path}/encbad'),
       throwsA(isA<Exception>()),
@@ -338,5 +338,70 @@ void main() {
     // 移除绑定不删除任何一侧文件。
     expect((await service.stat('$briefcase/keep.txt')).isDir, isFalse);
     expect((await service.stat('$workspace/keep.txt')).isDir, isFalse);
+  });
+
+  test('WebDAV 连续下载两个文件（安装第一个 APK 后可继续下载）', () async {
+    final share = Directory.systemTemp.createTempSync('ordo_dav_share_');
+    final cfg = Directory.systemTemp.createTempSync('ordo_dav_cfg_');
+    addTearDown(() async {
+      await service.serverStop();
+      share.deleteSync(recursive: true);
+      cfg.deleteSync(recursive: true);
+    });
+    File('${share.path}/first.apk').writeAsBytesSync([1, 2, 3]);
+    File('${share.path}/second.apk').writeAsBytesSync([4, 5, 6, 7]);
+    service.configInit(configDir: cfg.path, cacheDir: '${cfg.path}/cache');
+
+    final status = await service.serverStart(
+      ServerConfig(
+        root: share.path,
+        http: true,
+        httpPort: 0,
+        ftp: false,
+        ftpPort: 0,
+        auth: false,
+        username: '',
+        password: '',
+        readOnly: false,
+      ),
+    );
+    expect(status.httpPort, isNotNull);
+
+    final profile = await service.saveProfile(
+      ConnectionProfile(
+        id: 'dav-test',
+        name: 'DAV Test',
+        kind: 'webdav',
+        host: '127.0.0.1',
+        port: status.httpPort!,
+        username: '',
+        password: '',
+        basePath: '',
+        share: '',
+        domain: '',
+        secure: false,
+        insecureTls: false,
+      ),
+    );
+
+    final first = await service.downloadToCache(
+      'webdav://${profile.id}/first.apk',
+    );
+    expect(File(first.path).readAsBytesSync(), [1, 2, 3]);
+
+    final second = await service.downloadToCache(
+      'webdav://${profile.id}/second.apk',
+    );
+    expect(File(second.path).readAsBytesSync(), [4, 5, 6, 7]);
+
+    final listing = await service.listDir('webdav://${profile.id}/');
+    expect(
+      listing.map((entry) => entry.name),
+      containsAll(['first.apk', 'second.apk']),
+    );
+    await service.removeProfile(profile.id);
+    // 安装 / 打开第一个文件后缓存仍保留，不会影响后续下载。
+    expect(File(first.path).existsSync(), isTrue);
+    expect(File(second.path).existsSync(), isTrue);
   });
 }
