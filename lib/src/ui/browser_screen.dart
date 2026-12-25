@@ -768,6 +768,9 @@ class _BrowserScreenState extends State<BrowserScreen>
         child: SafeArea(
           top: false,
           child: Center(
+            // 作为 bottomNavigationBar 时必须收缩高度，否则 Center 会撑满整个
+            // 可用高度并盖住浏览内容。
+            heightFactor: 1,
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 840),
               child: Padding(

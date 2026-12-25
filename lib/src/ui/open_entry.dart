@@ -7,6 +7,7 @@ import '../services/ordo_service.dart';
 import '../services/platform_service.dart';
 import '../state/prefs_store.dart';
 import '../state/recent_store.dart';
+import 'archive_viewer.dart';
 import 'browser_screen.dart';
 import 'job_progress.dart';
 import 'viewer_screen.dart';
@@ -33,6 +34,16 @@ Future<void> openEntry(
   }
 
   RecentStore.instance.record(entry.path, entry.name, false);
+  if (!isRemotePath(entry.path) && isSupportedArchive(entry.name)) {
+    await Navigator.of(context).push(
+      MaterialPageRoute<void>(
+        builder: (_) =>
+            ArchiveViewerScreen(entry: entry, parentDir: parentOf(entry.path)),
+      ),
+    );
+    onReturn?.call();
+    return;
+  }
   if (isPreviewableExtension(entry.extension)) {
     await Navigator.of(
       context,

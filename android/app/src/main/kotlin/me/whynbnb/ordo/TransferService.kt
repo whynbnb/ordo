@@ -26,15 +26,47 @@ class TransferService : Service() {
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         ensureChannel()
         if (intent?.action == ACTION_STOP) {
+            synchronized(lock) {
+                pendingStarts = (pendingStarts - 1).coerceAtLeast(0)
+                stopRequested = false
+                foregroundStarted = false
+            }
             stopForeground(STOP_FOREGROUND_REMOVE)
             stopSelf()
             return START_NOT_STICKY
         }
+        synchronized(lock) {
+            pendingStarts = (pendingStarts - 1).coerceAtLeast(0)
+        }
         intent?.getStringExtra(EXTRA_TITLE)?.let { title = it }
         intent?.getStringExtra(EXTRA_TEXT)?.let { text = it }
         val progress = intent?.getIntExtra(EXTRA_PROGRESS, 0) ?: 0
+        // 必须在任何停止逻辑之前调用 startForeground，否则 Android 会认为
+        // startForegroundService() 没有按时转入前台并杀死进程。
         startForeground(NOTIFICATION_ID, buildNotification(progress))
+        var stopNow = false
+        synchronized(lock) {
+            foregroundStarted = true
+            if (stopRequested && pendingStarts == 0) {
+                stopRequested = false
+                foregroundStarted = false
+                stopNow = true
+            }
+        }
+        if (stopNow) {
+            stopForeground(STOP_FOREGROUND_REMOVE)
+            stopSelf()
+        }
         return START_NOT_STICKY
+    }
+
+    override fun onDestroy() {
+        synchronized(lock) {
+            pendingStarts = 0
+            foregroundStarted = false
+            stopRequested = false
+        }
+        super.onDestroy()
     }
 
     private fun ensureChannel() {
@@ -87,6 +119,13 @@ class TransferService : Service() {
         private const val EXTRA_TEXT = "text"
         private const val EXTRA_PROGRESS = "progress"
 
+        private val lock = Any()
+
+        /** 已调用 startForegroundService 但尚未在 onStartCommand 中处理的次数。 */
+        private var pendingStarts = 0
+        private var foregroundStarted = false
+        private var stopRequested = false
+
         /** 更新（或启动）传输通知；`progress` 为 0..100，-1 表示不确定。 */
         fun update(context: Context, title: String, text: String, progress: Int) {
             val intent = Intent(context, TransferService::class.java).apply {
@@ -95,6 +134,10 @@ class TransferService : Service() {
                 putExtra(EXTRA_PROGRESS, progress)
             }
             try {
+                synchronized(lock) {
+                    stopRequested = false
+                    pendingStarts++
+                }
                 if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                     context.startForegroundService(intent)
                 } else {
@@ -102,10 +145,29 @@ class TransferService : Service() {
                 }
             } catch (_: Exception) {
                 // 后台启动前台服务受限时忽略。
+                synchronized(lock) {
+                    pendingStarts = (pendingStarts - 1).coerceAtLeast(0)
+                }
             }
         }
 
         fun stop(context: Context) {
+            val shouldStop: Boolean
+            synchronized(lock) {
+                stopRequested = true
+                // 如果还有尚未进入 onStartCommand 的启动请求，先交给 onStartCommand
+                // 调用 startForeground 后再自行停止；
+                // 若此时直接 stopService，会触发
+                // ForegroundServiceDidNotStartInTimeException。
+                if (pendingStarts == 0) {
+                    stopRequested = false
+                    foregroundStarted = false
+                    shouldStop = true
+                } else {
+                    shouldStop = false
+                }
+            }
+            if (!shouldStop) return
             try {
                 context.stopService(Intent(context, TransferService::class.java))
             } catch (_: Exception) {

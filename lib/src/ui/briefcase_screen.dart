@@ -63,8 +63,8 @@ class _BriefcaseScreenState extends State<BriefcaseScreen> {
       (_plan?.hasChanges ?? false);
 
   bool get _canCreate =>
+      _isCreating &&
       !_isBusy &&
-      !_isCreating &&
       (_createBriefcasePath?.isNotEmpty ?? false) &&
       (_createWorkspacePath?.isNotEmpty ?? false);
 
@@ -789,6 +789,9 @@ class _BriefcaseScreenState extends State<BriefcaseScreen> {
           border: Border(top: BorderSide(color: scheme.outlineVariant)),
         ),
         child: Center(
+          // bottomNavigationBar 的高度约束是整屏，必须收缩到内容高度，
+          // 否则状态栏会盖住整个公文包页面。
+          heightFactor: 1,
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 1000),
             child: Padding(
